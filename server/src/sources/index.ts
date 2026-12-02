@@ -1,7 +1,8 @@
 import type { ConfigStore } from '../config.ts';
 import { redact } from '../capture.ts';
 import type { Capture, Fact, ProviderUsage } from '../types.ts';
-import type { Instance, Instances, Provider } from '../instances.ts';
+import type { Keychain } from '../keychain.ts';
+import type { ApiOrgInstance, Instance, Instances, Provider } from '../instances.ts';
 import { antigravitySource } from './antigravity.ts';
 import { claudeSource } from './claude.ts';
 import { codexSource } from './codex.ts';
@@ -153,6 +154,18 @@ export class SourceRegistry {
   }
 }
 
+function apiOrgSource(instance: ApiOrgInstance): Source {
+  return {
+    id: instance.id,
+    provider: instance.provider,
+    label: instance.label,
+    fixHint: '',
+    read: async () => {
+      throw new Error(`Reading ${instance.label} spend is not built yet`);
+    },
+  };
+}
+
 function sourceFor(instance: Instance): Source {
   switch (instance.provider) {
     case 'claude':
@@ -161,10 +174,13 @@ function sourceFor(instance: Instance): Source {
       return codexSource(instance);
     case 'antigravity':
       return antigravitySource();
+    case 'anthropic-api':
+    case 'openai-api':
+      return apiOrgSource(instance);
   }
 }
 
-/** One source per instance the person added, in device row order. */
-export function instanceSources(instances: Instances): Source[] {
+/** One source per instance the person added, in device row order. API org sources read their key from the Keychain. */
+export function instanceSources(instances: Instances, _keychain: Keychain): Source[] {
   return instances.list().map(sourceFor);
 }

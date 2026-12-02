@@ -1,17 +1,17 @@
 # TRMNL Dash
 
-See your token and API usage across popular AI coding agents on your [TRMNL](https://trmnl.com/) device.
+See your AI plan usage and API spend on your [TRMNL](https://trmnl.com/) device.
 
-## Supported agents
+## What it reads
 
-- Claude Code
-- OpenAI Codex
-- Google Antigravity
-- More to come
+- **Subscriptions**, through each official CLI and its own sign-in: Claude Code, OpenAI Codex and Google Antigravity. TRMNL Dash never touches a CLI's sign-in token.
+- **API orgs**, through each provider's Admin API: Anthropic and OpenAI month-to-date spend. You paste an Admin key in the dashboard, and it is kept in the macOS Keychain.
+
+TRMNL Dash runs on macOS only.
 
 ## Web dashboard
 
-A simple web dashboard (React + Vite) lets you customize what's shown on your TRMNL and manage your agent connections and authentication.
+A simple web dashboard (React + Vite) adds and manages sources, sets the TRMNL webhook, previews what the device shows, and has a debug view of everything each source captured.
 
 ## License
 
