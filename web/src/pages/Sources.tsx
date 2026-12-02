@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { api, formatTime, type Provider, type SourceStatus } from '@/api'
+import { api, formatTime, formatUsd, isApiProvider, type Provider, type SourceStatus } from '@/api'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -11,9 +11,31 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
 const WINDOW_LABELS: Record<string, string> = { session: 'Session', weekly: 'Weekly' }
 
+function ReplaceKey({ path, run, busy }: { path: string; run: (action: () => Promise<unknown>) => Promise<void>; busy: boolean }) {
+  const [adminKey, setAdminKey] = useState('')
+  return (
+    <form
+      className="flex gap-2"
+      onSubmit={(event) => {
+        event.preventDefault()
+        void run(async () => {
+          await api('PUT', `${path}/key`, { adminKey })
+          setAdminKey('')
+        })
+      }}
+    >
+      <Input type="password" aria-label="New Admin key" placeholder="New Admin key" value={adminKey} onChange={(e) => setAdminKey(e.target.value)} />
+      <Button type="submit" variant="outline" disabled={busy || !adminKey}>
+        Replace key
+      </Button>
+    </form>
+  )
+}
+
 function SourceCard({ source, onChange }: { source: SourceStatus; onChange: () => Promise<void> }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
+  const isApi = isApiProvider(source.provider)
 
   const run = async (action: () => Promise<unknown>) => {
     setBusy(true)
@@ -40,7 +62,9 @@ function SourceCard({ source, onChange }: { source: SourceStatus; onChange: () =
       <CardHeader>
         <CardTitle>{source.label}</CardTitle>
         <CardDescription>
-          {[source.configDir ?? 'agy', source.checkedAt && `read ${formatTime(source.checkedAt)}`].filter(Boolean).join(' · ')}
+          {[source.configDir ?? (isApi ? PROVIDERS[source.provider].name : 'agy'), source.checkedAt && `read ${formatTime(source.checkedAt)}`]
+            .filter(Boolean)
+            .join(' · ')}
         </CardDescription>
         <CardAction>
           <Switch
@@ -52,8 +76,9 @@ function SourceCard({ source, onChange }: { source: SourceStatus; onChange: () =
         </CardAction>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
-        <div>
+        <div className="flex gap-2">
           <Badge variant={badgeVariant}>{status}</Badge>
+          {isApi && <Badge variant={source.hasKey ? 'outline' : 'destructive'}>{source.hasKey ? 'Key set' : 'No key'}</Badge>}
         </div>
         {!source.ok && source.error && (
           <Alert variant="destructive">
@@ -75,8 +100,15 @@ function SourceCard({ source, onChange }: { source: SourceStatus; onChange: () =
                 {window.resetsAt && ` · resets ${formatTime(window.resetsAt)}`}
               </p>
             ))}
+            {reading.spend && (
+              <p className="text-muted-foreground">
+                This month: {formatUsd(reading.spend.usd)}
+                {reading.spend.asOf && ` · data as of ${formatTime(reading.spend.asOf)}`}
+              </p>
+            )}
           </div>
         ))}
+        {isApi && <ReplaceKey path={path} run={run} busy={busy} />}
       </CardContent>
       <CardFooter className="gap-2">
         <Button variant="outline" disabled={busy} onClick={() => run(() => api('POST', `${path}/test`))}>
@@ -107,16 +139,31 @@ const PROVIDERS: Record<Provider, { name: string; description: string; label?: s
     name: 'Antigravity',
     description: 'Reads agy -p /usage for the account agy is signed in to. Only one can be added.',
   },
+  'anthropic-api': {
+    name: 'Anthropic API',
+    description:
+      'One Claude Console org. Paste an Admin key from Settings > Admin keys. It is kept in the macOS Keychain, and the org shows month-to-date spend.',
+    label: 'Anthropic',
+  },
+  'openai-api': {
+    name: 'OpenAI API',
+    description:
+      'One OpenAI platform org. Paste an Admin key from Settings > Organization > Admin keys. It is kept in the macOS Keychain, and the org shows month-to-date spend.',
+    label: 'OpenAI',
+  },
 }
 
 function AddSource({ hasAntigravity, onAdded }: { hasAntigravity: boolean; onAdded: () => Promise<void> }) {
   const [provider, setProvider] = useState<Provider>('claude')
   const [label, setLabel] = useState('')
   const [configDir, setConfigDir] = useState('')
+  const [adminKey, setAdminKey] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
   const { description, label: labelHint, dir: dirHint } = PROVIDERS[provider]
-  const needsDir = provider !== 'antigravity'
+  const needsKey = isApiProvider(provider)
+  const needsDir = provider === 'claude' || provider === 'codex'
+  const needsLabel = needsDir || needsKey
   const blocked = provider === 'antigravity' && hasAntigravity
 
   const add = async (event: React.FormEvent) => {
@@ -124,9 +171,14 @@ function AddSource({ hasAntigravity, onAdded }: { hasAntigravity: boolean; onAdd
     setBusy(true)
     setError(undefined)
     try {
-      await api<SourceStatus>('POST', '/api/sources', needsDir ? { provider, label, configDir } : { provider })
+      await api<SourceStatus>(
+        'POST',
+        '/api/sources',
+        needsDir ? { provider, label, configDir } : needsKey ? { provider, label, adminKey } : { provider },
+      )
       setLabel('')
       setConfigDir('')
+      setAdminKey('')
       if (provider === 'antigravity') setProvider('claude')
       await onAdded()
     } catch (err) {
@@ -150,7 +202,7 @@ function AddSource({ hasAntigravity, onAdded }: { hasAntigravity: boolean; onAdd
             setError(undefined)
           }}
         >
-          <TabsList>
+          <TabsList className="h-auto flex-wrap">
             {(Object.keys(PROVIDERS) as Provider[]).map((p) => (
               <TabsTrigger key={p} value={p} disabled={p === 'antigravity' && hasAntigravity}>
                 {PROVIDERS[p].name}
@@ -159,17 +211,23 @@ function AddSource({ hasAntigravity, onAdded }: { hasAntigravity: boolean; onAdd
           </TabsList>
         </Tabs>
         <form id="add-source" onSubmit={add} className="flex flex-col gap-3">
+          {needsLabel && (
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="source-label">Label</Label>
+              <Input id="source-label" value={label} onChange={(e) => setLabel(e.target.value)} placeholder={labelHint} />
+            </div>
+          )}
           {needsDir && (
-            <>
-              <div className="flex flex-col gap-2">
-                <Label htmlFor="source-label">Label</Label>
-                <Input id="source-label" value={label} onChange={(e) => setLabel(e.target.value)} placeholder={labelHint} />
-              </div>
-              <div className="flex flex-col gap-2">
-                <Label htmlFor="source-dir">Config dir</Label>
-                <Input id="source-dir" value={configDir} onChange={(e) => setConfigDir(e.target.value)} placeholder={dirHint} />
-              </div>
-            </>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="source-dir">Config dir</Label>
+              <Input id="source-dir" value={configDir} onChange={(e) => setConfigDir(e.target.value)} placeholder={dirHint} />
+            </div>
+          )}
+          {needsKey && (
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="source-key">Admin key</Label>
+              <Input id="source-key" type="password" value={adminKey} onChange={(e) => setAdminKey(e.target.value)} />
+            </div>
           )}
           {error && (
             <Alert variant="destructive">
@@ -179,7 +237,7 @@ function AddSource({ hasAntigravity, onAdded }: { hasAntigravity: boolean; onAdd
         </form>
       </CardContent>
       <CardFooter>
-        <Button type="submit" form="add-source" disabled={busy || blocked || (needsDir && (!label || !configDir))}>
+        <Button type="submit" form="add-source" disabled={busy || blocked || (needsLabel && !label) || (needsDir && !configDir) || (needsKey && !adminKey)}>
           {busy ? 'Adding…' : `Add ${PROVIDERS[provider].name}`}
         </Button>
       </CardFooter>

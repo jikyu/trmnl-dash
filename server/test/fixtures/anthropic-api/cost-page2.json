@@ -1,0 +1,8 @@
+{
+  "data": [
+    { "starting_at": "2026-12-01T00:00:00Z", "ending_at": "2026-12-02T03:00:00Z", "group": { "model": "claude-haiku-5" }, "cost": { "currency": "USD", "amount": "35.000000", "list_amount": "35.000000", "requests": 2210 } }
+  ],
+  "has_more": false,
+  "next_page": null,
+  "data_refreshed_at": "2026-12-02T01:15:00Z"
+}

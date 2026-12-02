@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createTestApp, fakeSource, weeklyReading } from './app-fixture.ts';
 import { call, WEBHOOK } from './helpers.ts';
+import type { Reading } from '../src/sources/index.ts';
 
 function setup(initial = 10) {
   const next = { value: [weeklyReading('codex', initial, 'Codex')] as ReturnType<typeof weeklyReading>[] | Error };
@@ -110,4 +111,18 @@ test('a new webhook URL gets the current rows on the next tick, even when they a
   setTime(18, 10);
   await scheduler.tick();
   assert.deepEqual(posts.map((p) => p.url), [WEBHOOK, other]);
+});
+
+test("a tick where only an API org's spend changed pushes, and an unchanged tick does not", async () => {
+  const spend = (usd: number) => [{ provider: 'openai-api' as const, key: 'openai-api:default', name: 'OpenAI', windows: {}, spend: { usd } }];
+  const next: { value: Reading[] | Error } = { value: spend(18.4) };
+  const { scheduler, posts, config } = createTestApp([fakeSource('openai-api:default', next)]);
+  config.update({ webhookUrl: WEBHOOK });
+  await scheduler.tick();
+  await scheduler.tick();
+  assert.equal(posts.length, 1);
+  next.value = spend(19.1);
+  await scheduler.tick();
+  assert.equal(posts.length, 2);
+  assert.match(posts[1].body, /"spend":"\$19\.10"/);
 });

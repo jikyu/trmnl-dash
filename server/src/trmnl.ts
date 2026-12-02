@@ -2,6 +2,9 @@ import { clock, MAX_PAYLOAD_BYTES, type Summary } from './summary.ts';
 
 export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
 
+/** Looks up the global fetch at call time, so a stubbed global still applies. */
+export const defaultFetch: FetchLike = (url, init) => fetch(url, init);
+
 export type PushResult = { at: string; ok: boolean; status?: number; message: string };
 
 const POST_TIMEOUT_MS = 15_000;
@@ -13,7 +16,7 @@ export class TrmnlClient {
   private holdUntil?: Date;
 
   constructor(
-    private readonly fetchImpl: FetchLike = (url, init) => fetch(url, init),
+    private readonly fetchImpl: FetchLike = defaultFetch,
     private readonly now: () => Date = () => new Date(),
   ) {}
 

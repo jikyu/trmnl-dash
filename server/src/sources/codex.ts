@@ -1,12 +1,33 @@
 import { spawn } from 'node:child_process';
+import { factTime } from '../capture.ts';
 import type { DirInstance } from '../instances.ts';
-import type { Window } from '../types.ts';
+import type { Fact, Window } from '../types.ts';
 import type { Reading, Source } from './index.ts';
 
 type RateLimitWindow = { usedPercent: number; windowDurationMins?: number | null; resetsAt?: number | null };
-type RateLimitsResult = { rateLimits: { primary?: RateLimitWindow | null; secondary?: RateLimitWindow | null } };
+type RateLimitSnapshot = {
+  limitId?: string | null;
+  limitName?: string | null;
+  primary?: RateLimitWindow | null;
+  secondary?: RateLimitWindow | null;
+  planType?: string | null;
+  credits?: { hasCredits: boolean; unlimited: boolean; balance?: string | null } | null;
+  individualLimit?: { limit: string; used: string } | null;
+};
+type RateLimitsResult = {
+  rateLimits: RateLimitSnapshot;
+  rateLimitsByLimitId?: Record<string, RateLimitSnapshot> | null;
+  rateLimitResetCredits?: { availableCount: number } | null;
+};
+type AccountResult = { account?: { planType?: string; workspaceName?: string | null } | null };
+type UsageResult = { summary?: { lifetimeTokens?: number } };
+
+/** A secondary read that failed or never answered; the device reading does not depend on it. */
+type Failed = { error: string };
+type Reads = { rateLimits: RateLimitsResult; account: AccountResult | Failed; usage: UsageResult | Failed };
 
 const WINDOW_NAMES: Record<number, string> = { 300: 'session', 10080: 'weekly' };
+const WINDOW_LABELS: Record<number, string> = { 300: '5-hour', 10080: 'weekly' };
 
 /** Maps by window length, because the response never says whether primary or secondary is the 5-hour one. */
 function toReading(instance: DirInstance, result: RateLimitsResult): Reading {
@@ -19,33 +40,85 @@ function toReading(instance: DirInstance, result: RateLimitsResult): Reading {
   return { provider: 'codex', key: instance.id, name: instance.label, windows };
 }
 
+const failed = (value: object): value is Failed => 'error' in value;
+
+function creditsValue(credits: NonNullable<RateLimitSnapshot['credits']>): string {
+  if (credits.unlimited) return 'Unlimited';
+  if (!credits.hasCredits) return 'None';
+  // Codex's own /status rounds the balance string to a whole number of credits.
+  return credits.balance == null ? 'Available' : `${Math.round(Number(credits.balance))} credits`;
+}
+
+function summarize({ rateLimits, account, usage }: Reads): Fact[] {
+  const facts: Fact[] = [];
+  if (failed(account)) facts.push({ label: 'Account', value: `unavailable: ${account.error}` });
+  const plan = (!failed(account) && account.account?.planType) || rateLimits.rateLimits.planType;
+  if (plan) facts.push({ label: 'Plan', value: plan });
+  if (!failed(account) && account.account?.workspaceName) facts.push({ label: 'Workspace', value: account.account.workspaceName });
+
+  const buckets = Object.values(rateLimits.rateLimitsByLimitId ?? { default: rateLimits.rateLimits });
+  for (const bucket of buckets) {
+    const name = bucket.limitName ?? bucket.limitId ?? 'codex';
+    for (const w of [bucket.primary, bucket.secondary]) {
+      if (!w) continue;
+      const window = (w.windowDurationMins && WINDOW_LABELS[w.windowDurationMins]) ?? `${w.windowDurationMins}-minute`;
+      facts.push({ label: `${name} ${window}`, value: `${w.usedPercent}% used${w.resetsAt ? ` · resets ${factTime(new Date(w.resetsAt * 1000))}` : ''}` });
+    }
+  }
+
+  const { credits, individualLimit } = rateLimits.rateLimits;
+  if (credits) facts.push({ label: 'Credits', value: creditsValue(credits) });
+  if (individualLimit) facts.push({ label: 'Monthly credit limit', value: `${individualLimit.used} of ${individualLimit.limit} credits used` });
+  if (rateLimits.rateLimitResetCredits) {
+    facts.push({ label: 'Reset credits available', value: String(rateLimits.rateLimitResetCredits.availableCount) });
+  }
+  if (failed(usage)) facts.push({ label: 'Token activity', value: `unavailable: ${usage.error}` });
+  else if (usage.summary?.lifetimeTokens !== undefined) {
+    facts.push({ label: 'Lifetime tokens', value: usage.summary.lifetimeTokens.toLocaleString('en-US') });
+  }
+  return facts;
+}
+
 /**
- * Messages are newline-delimited JSON without a `jsonrpc` field; anything that is not a response to
- * one of our ids, such as a notification, is skipped.
+ * Sends the rate-limit, account and token-usage reads in one app-server process. Only these read
+ * methods are ever sent. The rate-limit read drives the device row, so its failure fails the read;
+ * the other two are recorded as failed or timed out instead. Messages are newline-delimited JSON
+ * without a `jsonrpc` field, and anything that is not a response to one of our ids is skipped.
  */
-function readRateLimits(command: string[], codexHome: string, timeoutMs: number): Promise<RateLimitsResult> {
+function readAppServer(command: string[], codexHome: string, timeoutMs: number): Promise<Reads> {
   return new Promise((resolve, reject) => {
     const child = spawn(command[0], command.slice(1), { env: { ...process.env, CODEX_HOME: codexHome }, stdio: ['pipe', 'pipe', 'ignore'] });
     const send = (msg: object) => child.stdin.write(JSON.stringify(msg) + '\n');
+    let rateLimits: RateLimitsResult | undefined;
+    let account: AccountResult | Failed | undefined;
+    let usage: UsageResult | Failed | undefined;
     let settled = false;
-    const finish = (err: Error | null, value?: RateLimitsResult) => {
+    /** Closing stdin lets an app-server that answered everything exit on its own; one that did not is killed. */
+    const finish = (err: Error | null, kill = err !== null) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       child.stdin.end();
-      if (err) {
-        child.kill();
-        reject(err);
-      } else {
-        resolve(value!);
-      }
+      if (kill) child.kill();
+      if (err) reject(err);
+      else resolve({ rateLimits: rateLimits!, account: account!, usage: usage! });
     };
-    const timer = setTimeout(() => finish(new Error(`codex app-server did not answer within ${timeoutMs / 1000}s`)), timeoutMs);
+    /** Ends the read with whatever has arrived: the reading when the rate limits came back, else the error. */
+    const stop = (err: Error, unanswered: string) => {
+      if (!rateLimits) return finish(err);
+      account ??= { error: unanswered };
+      usage ??= { error: unanswered };
+      finish(null, true);
+    };
+    const finishIfDone = () => {
+      if (rateLimits && account && usage) finish(null);
+    };
+    const timer = setTimeout(() => stop(new Error(`codex app-server did not answer within ${timeoutMs / 1000}s`), 'timed out'), timeoutMs);
 
     child.on('error', (err: NodeJS.ErrnoException) =>
       finish(new Error(err.code === 'ENOENT' ? `${command[0]} not found on PATH` : err.message)),
     );
-    child.on('exit', (code) => finish(new Error(`codex app-server exited before answering (exit ${code})`)));
+    child.on('exit', (code) => stop(new Error(`codex app-server exited before answering (exit ${code})`), 'exited before answering'));
     child.stdin.on('error', () => {}); // The exit handler reports a process that went away.
 
     let buffer = '';
@@ -67,9 +140,18 @@ function readRateLimits(command: string[], codexHome: string, timeoutMs: number)
           if (msg.error) return finish(new Error(msg.error.message));
           send({ method: 'initialized' });
           send({ id: 2, method: 'account/rateLimits/read', params: { excludeResetCreditDetails: true } });
+          send({ id: 3, method: 'account/read', params: {} });
+          send({ id: 4, method: 'account/usage/read', params: {} });
         } else if (msg.id === 2) {
           if (msg.error) return finish(new Error(msg.error.message));
-          return finish(null, msg.result as RateLimitsResult);
+          rateLimits = msg.result as RateLimitsResult;
+          finishIfDone();
+        } else if (msg.id === 3) {
+          account = msg.error ? { error: msg.error.message } : (msg.result as AccountResult);
+          finishIfDone();
+        } else if (msg.id === 4) {
+          usage = msg.error ? { error: msg.error.message } : (msg.result as UsageResult);
+          finishIfDone();
         }
       }
     });
@@ -89,6 +171,9 @@ export function codexSource(
     label: instance.label,
     configDir: instance.configDir,
     fixHint: `Sign in with \`CODEX_HOME=${instance.configDir} codex login\` (tested with codex-cli 0.172.0).`,
-    read: async () => [toReading(instance, await readRateLimits(command, instance.configDir, timeoutMs))],
+    read: async () => {
+      const reads = await readAppServer(command, instance.configDir, timeoutMs);
+      return { readings: [toReading(instance, reads.rateLimits)], capture: { summary: summarize(reads), raw: reads } };
+    },
   };
 }

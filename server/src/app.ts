@@ -1,8 +1,9 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { ConfigStore, MIN_PUSH_INTERVAL_MINUTES } from './config.ts';
-import type { Instances } from './instances.ts';
+import { isApiProvider, type Instances } from './instances.ts';
+import { isValidKey, type Keychain } from './keychain.ts';
 import { renderScreen } from './screen.ts';
-import type { SourceRegistry } from './sources/index.ts';
+import type { SourceRegistry, SourceStatus } from './sources/index.ts';
 import { buildSummary, MAX_PAYLOAD_BYTES } from './summary.ts';
 import type { TrmnlClient } from './trmnl.ts';
 
@@ -11,6 +12,7 @@ export type AppDeps = {
   registry: SourceRegistry;
   client: TrmnlClient;
   instances: Instances;
+  keychain: Keychain;
   now: () => Date;
 };
 
@@ -32,7 +34,7 @@ export function maskWebhookUrl(url: string | undefined): string | null {
 }
 
 export function createApp(deps: AppDeps) {
-  const { config, registry, client, instances, now } = deps;
+  const { config, registry, client, instances, keychain, now } = deps;
   const app = new Hono();
 
   // A web page must not reach these routes through DNS rebinding or a cross-site request.
@@ -74,22 +76,68 @@ export function createApp(deps: AppDeps) {
     return c.json(trmnlSettings());
   });
 
-  app.get('/api/sources', (c) => c.json(registry.statuses()));
+  /** API org sources also say whether their Admin key is in the Keychain; the key itself is never returned. */
+  const withKey = async (status: SourceStatus) =>
+    isApiProvider(status.provider) ? { ...status, hasKey: await keychain.has(status.id).catch(() => false) } : status;
+
+  const badKey = (key: unknown) => typeof key !== 'string' || !isValidKey(key);
+  const BAD_KEY = 'Paste the Admin key. It holds only letters, digits, "-" and "_".';
+  const keychainFailed = (c: Context, action: string, err: unknown) =>
+    c.json({ error: `Could not ${action} the Admin key ${action === 'save' ? 'in' : 'from'} the Keychain: ${(err as Error).message}` }, 500);
+
+  app.get('/api/sources', async (c) => c.json(await Promise.all(registry.statuses().map(withKey))));
+
+  app.get('/api/debug', (c) => c.json(registry.debug()));
 
   // Adding a source reads it right away, so its card does not wait for the next push interval.
   app.post('/api/sources', async (c) => {
     const body = await c.req.json().catch(() => null);
     if (!body || typeof body !== 'object') return c.json({ error: 'Send a JSON object.' }, 400);
-    const result = instances.add(body);
+    const result = instances.prepare(body);
     if (!result.ok) return c.json({ error: result.error }, result.status);
-    const source = registry.find(result.instance.id)!;
+    const { instance } = result;
+    if (isApiProvider(instance.provider)) {
+      if (badKey(body.adminKey)) return c.json({ error: BAD_KEY }, 400);
+      // The key goes to the Keychain first, so instances.json never lists an org without one.
+      try {
+        await keychain.set(instance.id, body.adminKey);
+      } catch (err) {
+        return keychainFailed(c, 'save', err);
+      }
+    }
+    instances.save(instance);
+    const source = registry.find(instance.id)!;
     await registry.refresh(source);
-    return c.json(registry.status(source), 201);
+    return c.json(await withKey(registry.status(source)), 201);
   });
 
-  app.delete('/api/sources/:id', (c) => {
+  app.put('/api/sources/:id/key', async (c) => {
+    const source = registry.find(c.req.param('id'));
+    if (!source) return c.json({ error: 'No such source.' }, 404);
+    if (!isApiProvider(source.provider)) return c.json({ error: 'Only an API org source has an Admin key.' }, 400);
+    const body = await c.req.json().catch(() => null);
+    if (badKey(body?.adminKey)) return c.json({ error: BAD_KEY }, 400);
+    try {
+      await keychain.set(source.id, body.adminKey);
+    } catch (err) {
+      return keychainFailed(c, 'save', err);
+    }
+    await registry.refresh(source);
+    return c.json(await withKey(registry.status(source)));
+  });
+
+  app.delete('/api/sources/:id', async (c) => {
     const id = c.req.param('id');
-    if (!instances.remove(id)) return c.json({ error: 'No such source.' }, 404);
+    const instance = instances.find(id);
+    if (!instance) return c.json({ error: 'No such source.' }, 404);
+    if (isApiProvider(instance.provider)) {
+      try {
+        await keychain.delete(id);
+      } catch (err) {
+        return keychainFailed(c, 'delete', err);
+      }
+    }
+    instances.remove(id);
     registry.forget(id);
     const { [id]: _removed, ...sources } = config.get().sources;
     config.update({ sources });
@@ -102,16 +150,15 @@ export function createApp(deps: AppDeps) {
     const body = await c.req.json().catch(() => null);
     if (typeof body?.enabled !== 'boolean') return c.json({ error: 'Send { "enabled": true | false }.' }, 400);
     config.update({ sources: { ...config.get().sources, [source.id]: body.enabled } });
-    return c.json(registry.status(source));
+    return c.json(await withKey(registry.status(source)));
   });
 
   app.post('/api/sources/:id/test', async (c) => {
     const source = registry.find(c.req.param('id'));
     if (!source) return c.json({ error: 'No such source.' }, 404);
     await registry.refresh(source);
-    return c.json(registry.status(source));
+    return c.json(await withKey(registry.status(source)));
   });
-
 
   const summary = () => buildSummary(registry.enabledReadings(), now());
 

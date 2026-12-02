@@ -27,7 +27,7 @@ const withResult = (result: string) => ok({ ...recorded, result });
 
 test('the recorded /usage run gives a weekly window and no session window', async () => {
   const calls: Call[] = [];
-  const readings = await claudeSource(install, { run: runner(ok(recorded), calls), now: () => NOW }).read();
+  const readings = (await claudeSource(install, { run: runner(ok(recorded), calls), now: () => NOW }).read()).readings;
   assert.deepEqual(readings, [
     { provider: 'claude', key: 'claude:work', name: 'Claude work', windows: { weekly: { usedPct: 98, resetsAt: '2026-11-26T10:00:00.000Z' } } },
   ]);
@@ -64,7 +64,7 @@ test('reset times without a year land on the instant closest to the read', async
   ];
   for (const [when, now, expected] of cases) {
     const run = runner(withResult(`Current week (all models): 5% used · resets ${when}\n`));
-    const [reading] = await claudeSource(install, { run, now: () => new Date(now) }).read();
+    const [reading] = (await claudeSource(install, { run, now: () => new Date(now) }).read()).readings;
     assert.equal(reading.windows.weekly.resetsAt, expected, when);
   }
 });
@@ -87,9 +87,16 @@ test('a run without the all-models line, an error result or a non-zero exit fail
 
 test('one installation failing keeps its last reading while another updates', async () => {
   const home = { id: 'claude:home', provider: 'claude', label: 'Claude home', configDir: '/h' } as const;
+  // Each successful read runs /usage and then auth status.
+  const auth = ok({ subscriptionType: 'max' });
   const runs = {
-    home: [withResult('Current week (all models): 10% used · resets Dec 3 at 2am (Pacific/Palau)'), { code: 1, stdout: '', stderr: '' }],
-    work: [withResult('Current week (all models): 20% used · resets Dec 3 at 2am (Pacific/Palau)'), withResult('Current week (all models): 25% used · resets Dec 3 at 2am (Pacific/Palau)')],
+    home: [withResult('Current week (all models): 10% used · resets Dec 3 at 2am (Pacific/Palau)'), auth, { code: 1, stdout: '', stderr: '' }],
+    work: [
+      withResult('Current week (all models): 20% used · resets Dec 3 at 2am (Pacific/Palau)'),
+      auth,
+      withResult('Current week (all models): 25% used · resets Dec 3 at 2am (Pacific/Palau)'),
+      auth,
+    ],
   };
   const sources = [
     claudeSource(home, { run: runner(runs.home), now: () => NOW }),
@@ -103,4 +110,47 @@ test('one installation failing keeps its last reading while another updates', as
     ['claude:home', 'Claude home', false, 10],
     ['claude:work', 'Claude work', true, 25],
   ]);
+});
+
+const authStatus = JSON.parse(readFileSync(new URL('./fixtures/claude/auth-status.json', import.meta.url), 'utf8'));
+
+test('the capture holds every usage line, the plan, and only the allowlisted sign-in fields', async () => {
+  const calls: Call[] = [];
+  const { readings, capture } = await claudeSource(install, { run: runner([ok(recorded), ok(authStatus)], calls), now: () => NOW }).read();
+  assert.deepEqual(readings[0].windows, { weekly: { usedPct: 98, resetsAt: '2026-11-26T10:00:00.000Z' } });
+  assert.deepEqual(calls[1].args, ['auth', 'status', '--json']);
+  assert.equal(calls[1].env?.CLAUDE_CONFIG_DIR, '/Users/me/.claude-work');
+  assert.deepEqual(capture.summary, [
+    { label: 'Plan', value: 'max (max_20x)' },
+    { label: 'Current week (all models)', value: '98% used · resets Nov 26 at 7pm (Pacific/Palau)' },
+    { label: 'Current week (Fable)', value: '84% used · resets Nov 26 at 7pm (Pacific/Palau)' },
+  ]);
+  assert.equal(capture.raw.usageReport, recorded.result);
+  assert.deepEqual(capture.raw.authStatus, {
+    authMethod: 'claude.ai',
+    subscriptionType: 'max',
+    planTier: 'max_20x',
+    orgName: 'Example Org',
+    email: 'me@example.com',
+  });
+  const text = JSON.stringify(capture);
+  assert.doesNotMatch(text, new RegExp(recorded.session_id));
+  assert.doesNotMatch(text, /loginExpiresAt|2027-01-01|orgId/);
+});
+
+test('a failed auth status run leaves the reading and records why the plan is missing', async () => {
+  const failed: RunResult = { code: 1, stdout: '', stderr: 'boom' };
+  const { readings, capture } = await claudeSource(install, { run: runner([ok(recorded), failed]), now: () => NOW }).read();
+  assert.equal(readings[0].windows.weekly.usedPct, 98);
+  assert.deepEqual(capture.summary[0], { label: 'Plan', value: 'unavailable: claude auth status exited with code 1' });
+  assert.equal('authStatus' in capture.raw, false);
+  const badJson = await claudeSource(install, { run: runner([ok(recorded), { code: 0, stdout: 'not json', stderr: '' }]), now: () => NOW }).read();
+  assert.deepEqual(badJson.capture.summary[0], { label: 'Plan', value: 'unavailable: claude auth status did not print JSON' });
+});
+
+test('auth status for the default ~/.claude also runs with CLAUDE_CONFIG_DIR unset', async () => {
+  const calls: Call[] = [];
+  const defaultInstall = { id: 'claude:default', provider: 'claude', label: 'Claude', configDir: join(homedir(), '.claude') } as const;
+  await claudeSource(defaultInstall, { run: runner([ok(recorded), ok(authStatus)], calls), now: () => NOW }).read();
+  assert.equal(calls[1].env?.CLAUDE_CONFIG_DIR, undefined);
 });

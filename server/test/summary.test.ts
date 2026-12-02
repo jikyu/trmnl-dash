@@ -12,9 +12,12 @@ function reading(key: string, name: string, windows: Record<string, Window>, ok 
   return { provider: key.split(':')[0] as ProviderUsage['provider'], key, name, ok, fetchedAt: NOW.toISOString(), windows };
 }
 
+function spendReading(key: string, name: string, usd: number): ProviderUsage {
+  return { ...reading(key, name, {}), spend: { usd } };
+}
+
 const SAMPLE_READINGS: ProviderUsage[] = [
-  reading('claude:default', 'Claude', { weekly: { usedPct: 61, resetsAt: at(30, 9) } }),
-  reading('claude:work', 'Claude work', { weekly: { usedPct: 12, resetsAt: at(32, 9) } }),
+  reading('claude:work', 'Claude work', { weekly: { usedPct: 61, resetsAt: at(30, 9) } }),
   reading('codex', 'Codex', { session: { usedPct: 10, resetsAt: at(26, 21, 15) }, weekly: { usedPct: 33, resetsAt: at(27, 21) } }),
   reading('antigravity:gemini-models', 'Agi Gemini', {
     session: { usedPct: 5, resetsAt: at(26, 19, 10) },
@@ -24,6 +27,8 @@ const SAMPLE_READINGS: ProviderUsage[] = [
     session: { usedPct: 0 },
     weekly: { usedPct: 0 },
   }),
+  spendReading('anthropic-api:default', 'Anthropic', 42.1),
+  spendReading('openai-api:default', 'OpenAI', 18.4),
 ];
 
 test('the sample readings produce exactly the sample payload', () => {
@@ -40,10 +45,17 @@ test('a window whose reset has passed shows 0 with no reset time', () => {
   assert.deepEqual(row, { name: 'Claude', weekly: 0, weekly_reset: '' });
 });
 
-test('six readings keep the first five rows in source order', () => {
-  const six = [...SAMPLE_READINGS, reading('antigravity:extra', 'Antigravity Extra', { weekly: { usedPct: 1 } })];
-  const names = buildSummary(six, NOW).payload.merge_variables.providers.map((p) => p.name);
+test('seven readings keep the first six rows in source order', () => {
+  const seven = [...SAMPLE_READINGS, spendReading('openai-api:work', 'OpenAI work', 1)];
+  const names = buildSummary(seven, NOW).payload.merge_variables.providers.map((p) => p.name);
   assert.deepEqual(names, SAMPLE_READINGS.map((r) => r.name));
+});
+
+test('a spend row carries dollars to two decimals and no window keys', () => {
+  const [row, zero] = buildSummary([spendReading('anthropic-api:default', 'Anthropic', 1234.5), spendReading('openai-api:default', 'OpenAI', 0)], NOW)
+    .payload.merge_variables.providers;
+  assert.deepEqual(row, { name: 'Anthropic', spend: '$1234.50' });
+  assert.deepEqual(zero, { name: 'OpenAI', spend: '$0.00' });
 });
 
 test('a missing window leaves its keys out', () => {

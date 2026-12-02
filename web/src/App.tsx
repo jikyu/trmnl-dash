@@ -1,4 +1,5 @@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import Debug from '@/pages/Debug'
 import Preview from '@/pages/Preview'
 import Sources from '@/pages/Sources'
 import Trmnl from '@/pages/Trmnl'
@@ -12,6 +13,7 @@ export default function App() {
           <TabsTrigger value="sources">Sources</TabsTrigger>
           <TabsTrigger value="trmnl">TRMNL</TabsTrigger>
           <TabsTrigger value="preview">Preview</TabsTrigger>
+          <TabsTrigger value="debug">Debug</TabsTrigger>
         </TabsList>
         <TabsContent value="sources">
           <Sources />
@@ -21,6 +23,9 @@ export default function App() {
         </TabsContent>
         <TabsContent value="preview">
           <Preview />
+        </TabsContent>
+        <TabsContent value="debug">
+          <Debug />
         </TabsContent>
       </Tabs>
     </main>
