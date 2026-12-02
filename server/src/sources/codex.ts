@@ -93,12 +93,13 @@ function readAppServer(command: string[], codexHome: string, timeoutMs: number):
     let account: AccountResult | Failed | undefined;
     let usage: UsageResult | Failed | undefined;
     let settled = false;
-    const finish = (err: Error | null) => {
+    /** Closing stdin lets an app-server that answered everything exit on its own; one that did not is killed. */
+    const finish = (err: Error | null, kill = err !== null) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       child.stdin.end();
-      child.kill();
+      if (kill) child.kill();
       if (err) reject(err);
       else resolve({ rateLimits: rateLimits!, account: account!, usage: usage! });
     };
@@ -107,7 +108,7 @@ function readAppServer(command: string[], codexHome: string, timeoutMs: number):
       if (!rateLimits) return finish(err);
       account ??= { error: unanswered };
       usage ??= { error: unanswered };
-      finish(null);
+      finish(null, true);
     };
     const finishIfDone = () => {
       if (rateLimits && account && usage) finish(null);

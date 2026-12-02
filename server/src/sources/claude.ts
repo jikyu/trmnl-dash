@@ -117,16 +117,13 @@ export function claudeSource(
     read: async () => {
       const env = configDirEnv(install.configDir);
       // --no-session-persistence keeps each poll from leaving a session transcript in the config dir.
-      const usage = run('claude', ['-p', '/usage', '--output-format', 'json', '--no-session-persistence'], {
+      const { code, stdout } = await run('claude', ['-p', '/usage', '--output-format', 'json', '--no-session-persistence'], {
         env,
         timeoutMs: 60_000,
       });
-      // auth status never rejects, so it can run alongside /usage.
-      const authStatus = readAuthStatus(run, env);
-      const { code, stdout } = await usage;
       if (code !== 0) throw new Error(`claude -p /usage exited with code ${code}`);
       const { reading, report } = parseUsage(install, stdout, now());
-      const auth = await authStatus;
+      const auth = await readAuthStatus(run, env);
       const limits = [...report.matchAll(LIMIT_LINES)].map((m) => ({ label: m[1], value: m[2] }));
       return {
         readings: [reading],
