@@ -1,10 +1,9 @@
 import { factTime } from '../capture.ts';
 import type { ApiOrgInstance } from '../instances.ts';
-import type { Keychain } from '../keychain.ts';
 import { formatUsd } from '../summary.ts';
-import type { FetchLike } from '../trmnl.ts';
+import { defaultFetch } from '../trmnl.ts';
 import type { Fact } from '../types.ts';
-import { adminKey, getJson, monthStartUtc, toCents } from './api-org.ts';
+import { adminKey, getJson, monthStartUtc, roundToCents, sumBy, type ApiDeps } from './api-org.ts';
 import type { Source } from './index.ts';
 
 const COST_URL = 'https://api.anthropic.com/v1/organizations/analytics/cost';
@@ -20,7 +19,7 @@ type CostPage = { data?: CostRow[]; has_more?: boolean; next_page?: string | nul
  */
 export function anthropicApiSource(
   instance: ApiOrgInstance,
-  { keychain, fetch = (url, init) => globalThis.fetch(url, init), now = () => new Date() }: { keychain: Keychain; fetch?: FetchLike; now?: () => Date },
+  { keychain, fetch = defaultFetch, now = () => new Date() }: ApiDeps,
 ): Source {
   return {
     id: instance.id,
@@ -48,16 +47,12 @@ export function anthropicApiSource(
       }
 
       const cents = (row: CostRow) => Number(row.cost?.amount ?? 0);
-      const usd = toCents(rows.reduce((sum, row) => sum + cents(row), 0) / 100);
-      const byModel = new Map<string, number>();
-      for (const row of rows) {
-        const model = row.group?.model ?? 'other';
-        byModel.set(model, (byModel.get(model) ?? 0) + cents(row));
-      }
+      const usd = roundToCents(rows.reduce((sum, row) => sum + cents(row), 0) / 100);
+      const byModel = sumBy(rows, (row) => row.group?.model, cents);
       const summary: Fact[] = [
         { label: 'This month', value: formatUsd(usd) },
         { label: 'Data as of', value: refreshedAt ? factTime(new Date(refreshedAt)) : 'no data yet this month' },
-        ...[...byModel].map(([model, c]) => ({ label: model, value: formatUsd(toCents(c / 100)) })),
+        ...[...byModel].map(([model, c]) => ({ label: model, value: formatUsd(roundToCents(c / 100)) })),
       ];
       return {
         readings: [{ provider: instance.provider, key: instance.id, name: instance.label, windows: {}, spend: { usd, ...(refreshedAt ? { asOf: refreshedAt } : {}) } }],

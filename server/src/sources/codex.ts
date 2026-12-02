@@ -85,7 +85,7 @@ function summarize({ rateLimits, account, usage }: Reads): Fact[] {
  * the other two are recorded as failed or timed out instead. Messages are newline-delimited JSON
  * without a `jsonrpc` field, and anything that is not a response to one of our ids is skipped.
  */
-function readAccount(command: string[], codexHome: string, timeoutMs: number): Promise<Reads> {
+function readAppServer(command: string[], codexHome: string, timeoutMs: number): Promise<Reads> {
   return new Promise((resolve, reject) => {
     const child = spawn(command[0], command.slice(1), { env: { ...process.env, CODEX_HOME: codexHome }, stdio: ['pipe', 'pipe', 'ignore'] });
     const send = (msg: object) => child.stdin.write(JSON.stringify(msg) + '\n');
@@ -171,11 +171,8 @@ export function codexSource(
     configDir: instance.configDir,
     fixHint: `Sign in with \`CODEX_HOME=${instance.configDir} codex login\` (tested with codex-cli 0.172.0).`,
     read: async () => {
-      const reads = await readAccount(command, instance.configDir, timeoutMs);
-      return {
-        readings: [toReading(instance, reads.rateLimits)],
-        capture: { summary: summarize(reads), raw: { rateLimits: reads.rateLimits, account: reads.account, usage: reads.usage } },
-      };
+      const reads = await readAppServer(command, instance.configDir, timeoutMs);
+      return { readings: [toReading(instance, reads.rateLimits)], capture: { summary: summarize(reads), raw: reads } };
     },
   };
 }

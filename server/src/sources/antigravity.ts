@@ -83,15 +83,15 @@ export function antigravitySource({ run = runProcess }: { run?: RunProcess } = {
       const usageData = (usage.command?.data ?? {}) as UsageData;
       // A failed /credits read loses only the balance; the device rows still stand.
       let credits: Record<string, unknown>;
+      let creditsFact: Fact;
       try {
         credits = ((await runCommand(run, '/credits')).command?.data ?? {}) as Record<string, unknown>;
+        creditsFact = { label: 'AI credits', value: String(credits.remaining_credits ?? 'unknown') };
       } catch (err) {
-        credits = { error: err instanceof Error ? err.message : String(err) };
+        const error = err instanceof Error ? err.message : String(err);
+        credits = { error };
+        creditsFact = { label: 'AI credits', value: `unavailable: ${error}` };
       }
-      const creditsFact = {
-        label: 'AI credits',
-        value: 'error' in credits ? `unavailable: ${credits.error}` : String(credits.remaining_credits ?? 'unknown'),
-      };
       return {
         readings,
         capture: { summary: [...usageFacts(usageData), creditsFact], raw: { usage: usageData, credits } },

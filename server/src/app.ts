@@ -1,4 +1,4 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { ConfigStore, MIN_PUSH_INTERVAL_MINUTES } from './config.ts';
 import { isApiProvider, type Instances } from './instances.ts';
 import { isValidKey, type Keychain } from './keychain.ts';
@@ -82,6 +82,8 @@ export function createApp(deps: AppDeps) {
 
   const badKey = (key: unknown) => typeof key !== 'string' || !isValidKey(key);
   const BAD_KEY = 'Paste the Admin key. It holds only letters, digits, "-" and "_".';
+  const keychainFailed = (c: Context, action: string, err: unknown) =>
+    c.json({ error: `Could not ${action} the Admin key ${action === 'save' ? 'in' : 'from'} the Keychain: ${(err as Error).message}` }, 500);
 
   app.get('/api/sources', async (c) => c.json(await Promise.all(registry.statuses().map(withKey))));
 
@@ -100,7 +102,7 @@ export function createApp(deps: AppDeps) {
       try {
         await keychain.set(instance.id, body.adminKey);
       } catch (err) {
-        return c.json({ error: `Could not save the Admin key in the Keychain: ${(err as Error).message}` }, 500);
+        return keychainFailed(c, 'save', err);
       }
     }
     instances.save(instance);
@@ -118,7 +120,7 @@ export function createApp(deps: AppDeps) {
     try {
       await keychain.set(source.id, body.adminKey);
     } catch (err) {
-      return c.json({ error: `Could not save the Admin key in the Keychain: ${(err as Error).message}` }, 500);
+      return keychainFailed(c, 'save', err);
     }
     await registry.refresh(source);
     return c.json(await withKey(registry.status(source)));
@@ -132,7 +134,7 @@ export function createApp(deps: AppDeps) {
       try {
         await keychain.delete(id);
       } catch (err) {
-        return c.json({ error: `Could not delete the Admin key from the Keychain: ${(err as Error).message}` }, 500);
+        return keychainFailed(c, 'delete', err);
       }
     }
     instances.remove(id);

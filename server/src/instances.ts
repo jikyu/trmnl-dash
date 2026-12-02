@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { readJson, writeJsonAtomic } from './config.ts';
 
-/** Device row order follows this order, then the order instances were added. API orgs come last. */
+/** Device row order follows this order, then the order instances were added. */
 export const PROVIDERS = ['claude', 'codex', 'antigravity', 'anthropic-api', 'openai-api'] as const;
 export type Provider = (typeof PROVIDERS)[number];
 export type ApiProvider = 'anthropic-api' | 'openai-api';
@@ -63,11 +63,6 @@ export class Instances {
     return [...this.instances].sort((a, b) => PROVIDERS.indexOf(a.provider) - PROVIDERS.indexOf(b.provider));
   }
 
-  add(input: AddInput): AddResult {
-    const result = this.prepare(input);
-    return result.ok ? this.save(result.instance) : result;
-  }
-
   /** Validates an instance to add without writing anything. */
   prepare({ provider, label, configDir }: AddInput): AddResult {
     if (provider === 'antigravity') {
@@ -113,9 +108,8 @@ export class Instances {
     return true;
   }
 
-  save(instance: Instance): AddResult {
+  save(instance: Instance): void {
     this.write([...this.instances, instance]);
-    return { ok: true, instance };
   }
 
   private write(instances: Instance[]): void {

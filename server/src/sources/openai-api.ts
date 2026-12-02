@@ -1,9 +1,8 @@
 import type { ApiOrgInstance } from '../instances.ts';
-import type { Keychain } from '../keychain.ts';
 import { formatUsd } from '../summary.ts';
-import type { FetchLike } from '../trmnl.ts';
+import { defaultFetch } from '../trmnl.ts';
 import type { Fact } from '../types.ts';
-import { adminKey, getJson, monthStartUtc, toCents } from './api-org.ts';
+import { adminKey, getJson, monthStartUtc, roundToCents, sumBy, type ApiDeps } from './api-org.ts';
 import type { Source } from './index.ts';
 
 const API = 'https://api.openai.com/v1/organization';
@@ -19,7 +18,7 @@ type SpendLimit = { threshold_amount?: number };
  */
 export function openaiApiSource(
   instance: ApiOrgInstance,
-  { keychain, fetch = (url, init) => globalThis.fetch(url, init), now = () => new Date() }: { keychain: Keychain; fetch?: FetchLike; now?: () => Date },
+  { keychain, fetch = defaultFetch, now = () => new Date() }: ApiDeps,
 ): Source {
   return {
     id: instance.id,
@@ -55,19 +54,16 @@ export function openaiApiSource(
         spendLimit = { error: err instanceof Error ? err.message : String(err) };
       }
 
-      const usd = toCents(results.reduce((sum, r) => sum + (r.amount?.value ?? 0), 0));
-      const byLineItem = new Map<string, number>();
-      for (const r of results) {
-        const item = r.line_item ?? 'other';
-        byLineItem.set(item, (byLineItem.get(item) ?? 0) + (r.amount?.value ?? 0));
-      }
+      const amount = (r: CostResult) => r.amount?.value ?? 0;
+      const usd = roundToCents(results.reduce((sum, r) => sum + amount(r), 0));
+      const byLineItem = sumBy(results, (r) => r.line_item, amount);
       const summary: Fact[] = [
         { label: 'This month', value: formatUsd(usd) },
         { label: 'Data as of', value: 'not stated; costs come in daily buckets' },
         ...('threshold_amount' in spendLimit && spendLimit.threshold_amount !== undefined
           ? [{ label: 'Monthly spend limit', value: formatUsd(spendLimit.threshold_amount / 100) }]
           : []),
-        ...[...byLineItem].map(([item, value]) => ({ label: item, value: formatUsd(toCents(value)) })),
+        ...[...byLineItem].map(([item, value]) => ({ label: item, value: formatUsd(roundToCents(value)) })),
       ];
       return {
         readings: [{ provider: instance.provider, key: instance.id, name: instance.label, windows: {}, spend: { usd } }],

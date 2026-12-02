@@ -1,9 +1,8 @@
 import type { ConfigStore } from '../config.ts';
 import { redact } from '../capture.ts';
 import type { Capture, Fact, ProviderUsage } from '../types.ts';
-import type { Keychain } from '../keychain.ts';
 import type { Instance, Instances, Provider } from '../instances.ts';
-import type { FetchLike } from '../trmnl.ts';
+import type { ApiDeps } from './api-org.ts';
 import { anthropicApiSource } from './anthropic-api.ts';
 import { antigravitySource } from './antigravity.ts';
 import { claudeSource } from './claude.ts';
@@ -16,7 +15,7 @@ export type Reading = Omit<ProviderUsage, 'ok' | 'error' | 'fetchedAt'>;
 export type SourceRead = { readings: Reading[]; capture: Capture };
 
 export type Source = {
-  /** The instance id: 'claude:<slug>', 'codex:<slug>' or 'antigravity' */
+  /** The instance id: '<provider>:<slug>' or 'antigravity' */
   id: string;
   provider: Provider;
   label: string;
@@ -156,8 +155,6 @@ export class SourceRegistry {
       .flatMap((s) => this.state.get(s.id)?.readings ?? []);
   }
 }
-
-type ApiDeps = { keychain: Keychain; fetch?: FetchLike };
 
 function sourceFor(instance: Instance, deps: ApiDeps): Source {
   switch (instance.provider) {

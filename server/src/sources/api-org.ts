@@ -1,6 +1,8 @@
 import type { Keychain } from '../keychain.ts';
 import type { FetchLike } from '../trmnl.ts';
 
+export type ApiDeps = { keychain: Keychain; fetch?: FetchLike; now?: () => Date };
+
 const TIMEOUT_MS = 30_000;
 
 /** Reads the org's Admin key from the Keychain, or fails the read before any request is sent. */
@@ -13,8 +15,18 @@ export async function adminKey(keychain: Keychain, id: string): Promise<string> 
 /** The first instant of the current UTC month. Both providers bucket costs by UTC day. */
 export const monthStartUtc = (now: Date) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
 
-/** Sums to whole cents, so float noise never reaches the device or a push-on-change comparison. */
-export const toCents = (usd: number) => Math.round(usd * 100) / 100;
+/** Float noise must never reach the device or a push-on-change comparison. */
+export const roundToCents = (usd: number) => Math.round(usd * 100) / 100;
+
+/** Sums `amountOf` per group, with rows that name no group under 'other'. */
+export function sumBy<T>(rows: T[], groupOf: (row: T) => string | null | undefined, amountOf: (row: T) => number): Map<string, number> {
+  const sums = new Map<string, number>();
+  for (const row of rows) {
+    const group = groupOf(row) ?? 'other';
+    sums.set(group, (sums.get(group) ?? 0) + amountOf(row));
+  }
+  return sums;
+}
 
 /**
  * GETs one JSON document. A rejected key and any other failure throw with the provider's own message,
