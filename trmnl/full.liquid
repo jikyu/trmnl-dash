@@ -21,6 +21,12 @@
         <div class="track"><div class="fill" style="width: {{ p.weekly }}%"></div></div>
       </div>
       {% endif %}
+      {% if p.spend %}
+      <div class="content">
+        <span class="value value--small">{{ p.spend }}</span>
+        <span class="label">This month</span>
+      </div>
+      {% endif %}
     </div>
     {% endfor %}
   </div>
