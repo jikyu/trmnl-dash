@@ -2,7 +2,8 @@ import type { ProviderUsage, Window } from './types.ts';
 
 /** TRMNL's merge variable limit on standard accounts. */
 export const MAX_PAYLOAD_BYTES = 5000;
-export const MAX_ROWS = 5;
+/** The Full layout's two-column grid has room for six rows. */
+export const MAX_ROWS = 6;
 
 export type Row = {
   name: string;
@@ -10,6 +11,8 @@ export type Row = {
   session_reset?: string;
   weekly?: number;
   weekly_reset?: string;
+  /** Month-to-date spend for an API org, such as `$42.10`. */
+  spend?: string;
 };
 
 export type Payload = { merge_variables: { updated: string; providers: Row[] } };
@@ -54,6 +57,7 @@ function row(reading: ProviderUsage, now: Date): Row {
   const { session, weekly } = reading.windows;
   if (session) [out.session, out.session_reset] = windowValues(session, now);
   if (weekly) [out.weekly, out.weekly_reset] = windowValues(weekly, now);
+  if (reading.spend) out.spend = formatUsd(reading.spend.usd);
   return out;
 }
 
