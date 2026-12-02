@@ -2,10 +2,13 @@ import type { ConfigStore } from '../config.ts';
 import { redact } from '../capture.ts';
 import type { Capture, Fact, ProviderUsage } from '../types.ts';
 import type { Keychain } from '../keychain.ts';
-import type { ApiOrgInstance, Instance, Instances, Provider } from '../instances.ts';
+import type { Instance, Instances, Provider } from '../instances.ts';
+import type { FetchLike } from '../trmnl.ts';
+import { anthropicApiSource } from './anthropic-api.ts';
 import { antigravitySource } from './antigravity.ts';
 import { claudeSource } from './claude.ts';
 import { codexSource } from './codex.ts';
+import { openaiApiSource } from './openai-api.ts';
 
 export type Reading = Omit<ProviderUsage, 'ok' | 'error' | 'fetchedAt'>;
 
@@ -154,19 +157,9 @@ export class SourceRegistry {
   }
 }
 
-function apiOrgSource(instance: ApiOrgInstance): Source {
-  return {
-    id: instance.id,
-    provider: instance.provider,
-    label: instance.label,
-    fixHint: '',
-    read: async () => {
-      throw new Error(`Reading ${instance.label} spend is not built yet`);
-    },
-  };
-}
+type ApiDeps = { keychain: Keychain; fetch?: FetchLike };
 
-function sourceFor(instance: Instance): Source {
+function sourceFor(instance: Instance, deps: ApiDeps): Source {
   switch (instance.provider) {
     case 'claude':
       return claudeSource(instance);
@@ -175,12 +168,13 @@ function sourceFor(instance: Instance): Source {
     case 'antigravity':
       return antigravitySource();
     case 'anthropic-api':
+      return anthropicApiSource(instance, deps);
     case 'openai-api':
-      return apiOrgSource(instance);
+      return openaiApiSource(instance, deps);
   }
 }
 
 /** One source per instance the person added, in device row order. API org sources read their key from the Keychain. */
-export function instanceSources(instances: Instances, _keychain: Keychain): Source[] {
-  return instances.list().map(sourceFor);
+export function instanceSources(instances: Instances, deps: ApiDeps): Source[] {
+  return instances.list().map((i) => sourceFor(i, deps));
 }

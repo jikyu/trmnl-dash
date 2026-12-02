@@ -1,0 +1,9 @@
+{
+  "data": [
+    { "starting_at": "2026-12-01T00:00:00Z", "ending_at": "2026-12-02T03:00:00Z", "group": { "model": "claude-opus-5" }, "cost": { "currency": "USD", "amount": "3125.000000", "list_amount": "3600.000000", "requests": 412 } },
+    { "starting_at": "2026-12-01T00:00:00Z", "ending_at": "2026-12-02T03:00:00Z", "group": { "model": "claude-sonnet-5" }, "cost": { "currency": "USD", "amount": "1050.000000", "list_amount": "1050.000000", "requests": 980 } }
+  ],
+  "has_more": true,
+  "next_page": "page_abc",
+  "data_refreshed_at": "2026-12-02T01:15:00Z"
+}

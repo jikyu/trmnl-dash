@@ -13,7 +13,7 @@ const now = () => new Date();
 const config = new ConfigStore(dataDir);
 const instances = new Instances(dataDir);
 const keychain = securityKeychain();
-const registry = new SourceRegistry(() => instanceSources(instances, keychain), config, now);
+const registry = new SourceRegistry(() => instanceSources(instances, { keychain }), config, now);
 const client = new TrmnlClient();
 const app = createApp({ config, registry, client, instances, keychain, now });
 
