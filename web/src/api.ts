@@ -7,9 +7,13 @@ export type Reading = {
   error?: string
   fetchedAt: string
   windows: Record<string, Window>
+  /** API orgs only: month-to-date spend, and how current the provider says it is. */
+  spend?: { usd: number; asOf?: string }
 }
 
-export type Provider = 'claude' | 'codex' | 'antigravity'
+export type Provider = 'claude' | 'codex' | 'antigravity' | 'anthropic-api' | 'openai-api'
+
+export const isApiProvider = (provider: Provider) => provider === 'anthropic-api' || provider === 'openai-api'
 
 export type SourceStatus = {
   id: string
@@ -22,6 +26,23 @@ export type SourceStatus = {
   checkedAt?: string
   fixHint: string
   readings: Reading[]
+  /** API orgs only: whether an Admin key is in the Keychain. */
+  hasKey?: boolean
+}
+
+export type Fact = { label: string; value: string }
+
+export type DebugSource = {
+  id: string
+  provider: Provider
+  label: string
+  enabled: boolean
+  ok: boolean
+  error?: string
+  checkedAt?: string
+  capturedAt?: string
+  summary: Fact[]
+  raw: Record<string, unknown> | null
 }
 
 export type PushResult = { at: string; ok: boolean; status?: number; message: string }
@@ -47,3 +68,5 @@ export async function api<T>(method: string, path: string, body?: unknown): Prom
 }
 
 export const formatTime = (iso?: string) => (iso ? new Date(iso).toLocaleString() : '')
+
+export const formatUsd = (usd: number) => `$${usd.toFixed(2)}`
