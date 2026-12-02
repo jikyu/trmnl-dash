@@ -89,6 +89,9 @@ export function codexSource(
     label: instance.label,
     configDir: instance.configDir,
     fixHint: `Sign in with \`CODEX_HOME=${instance.configDir} codex login\` (tested with codex-cli 0.172.0).`,
-    read: async () => [toReading(instance, await readRateLimits(command, instance.configDir, timeoutMs))],
+    read: async () => ({
+      readings: [toReading(instance, await readRateLimits(command, instance.configDir, timeoutMs))],
+      capture: { summary: [], raw: {} },
+    }),
   };
 }

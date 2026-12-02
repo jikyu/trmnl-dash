@@ -20,7 +20,7 @@ function resultWith(primary: object | null, secondary: object | null): string {
 }
 
 test('the recorded weekly-only response maps to a weekly window', async () => {
-  const readings = await codexSource(instance, { command: fake('ok') }).read();
+  const readings = (await codexSource(instance, { command: fake('ok') }).read()).readings;
   assert.deepEqual(readings, [
     { provider: 'codex', key: 'codex:work', name: 'Codex work', windows: { weekly: { usedPct: 77, resetsAt: '2026-11-28T00:49:19.000Z' } } },
   ]);
@@ -30,7 +30,7 @@ test('300- and 10080-minute windows map to session and weekly in either order', 
   const session = { usedPercent: 12, windowDurationMins: 300, resetsAt: 1795700000 };
   const weekly = { usedPercent: 40, windowDurationMins: 10080, resetsAt: 1796000000 };
   for (const [primary, secondary] of [[session, weekly], [weekly, session]]) {
-    const [reading] = await codexSource(instance, { command: fake('ok', resultWith(primary, secondary)) }).read();
+    const [reading] = (await codexSource(instance, { command: fake('ok', resultWith(primary, secondary)) }).read()).readings;
     assert.deepEqual(reading.windows, {
       session: { usedPct: 12, resetsAt: new Date(1795700000 * 1000).toISOString() },
       weekly: { usedPct: 40, resetsAt: new Date(1796000000 * 1000).toISOString() },

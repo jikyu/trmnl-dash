@@ -76,6 +76,8 @@ export function createApp(deps: AppDeps) {
 
   app.get('/api/sources', (c) => c.json(registry.statuses()));
 
+  app.get('/api/debug', (c) => c.json(registry.debug()));
+
   // Adding a source reads it right away, so its card does not wait for the next push interval.
   app.post('/api/sources', async (c) => {
     const body = await c.req.json().catch(() => null);

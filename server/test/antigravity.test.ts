@@ -18,7 +18,7 @@ function runner(results: RunResult[], calls: { command: string; args: string[]; 
 
 test('the recorded report gives one reading per model group', async () => {
   const calls: { command: string; args: string[]; timeoutMs: number }[] = [];
-  const readings = await antigravitySource({ run: runner([{ code: 0, stdout: recorded, stderr: '' }], calls) }).read();
+  const readings = (await antigravitySource({ run: runner([{ code: 0, stdout: recorded, stderr: '' }], calls) }).read()).readings;
   assert.deepEqual(readings, [
     {
       provider: 'antigravity',
@@ -38,15 +38,15 @@ test('the recorded report gives one reading per model group', async () => {
 
 test('an untouched window has no reset, because agy reports one that moves with every run', async () => {
   const run = (time: string) => runner([{ code: 0, stdout: `Gemini Models\tFive Hour Limit Remaining\t100%\t${time}\n`, stderr: '' }]);
-  const [a] = await antigravitySource({ run: run('2026-11-26T12:59:02Z') }).read();
-  const [b] = await antigravitySource({ run: run('2026-11-26T13:16:07Z') }).read();
+  const [a] = (await antigravitySource({ run: run('2026-11-26T12:59:02Z') }).read()).readings;
+  const [b] = (await antigravitySource({ run: run('2026-11-26T13:16:07Z') }).read()).readings;
   assert.deepEqual(a.windows, { session: { usedPct: 0 } });
   assert.deepEqual(a, b);
 });
 
 test('used percentage is 100 minus the remaining percentage, and unknown labels are skipped', async () => {
   const stdout = 'Gemini Models\tFive Hour Limit Remaining\t62.5%\t2026-11-26T12:59:02Z\nGemini Models\tDaily Something\t10%\t2026-11-26T12:59:02Z\n';
-  const [reading] = await antigravitySource({ run: runner([{ code: 0, stdout, stderr: '' }]) }).read();
+  const [reading] = (await antigravitySource({ run: runner([{ code: 0, stdout, stderr: '' }]) }).read()).readings;
   assert.deepEqual(reading.windows, { session: { usedPct: 37.5, resetsAt: '2026-11-26T12:59:02.000Z' } });
 });
 

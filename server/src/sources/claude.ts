@@ -92,7 +92,7 @@ export function claudeSource(
         timeoutMs: 60_000,
       });
       if (code !== 0) throw new Error(`claude -p /usage exited with code ${code}`);
-      return [toReading(install, stdout, now())];
+      return { readings: [toReading(install, stdout, now())], capture: { summary: [], raw: {} } };
     },
   };
 }

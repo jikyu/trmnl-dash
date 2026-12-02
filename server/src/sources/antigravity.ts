@@ -45,7 +45,7 @@ export function antigravitySource({ run = runProcess }: { run?: RunProcess } = {
       const readings = parseReport(stdout);
       // Exit 0 with no report happens when agy cannot write to a non-TTY stdout.
       if (readings.length === 0) throw new Error(firstError || 'agy -p /usage printed no usage lines');
-      return readings;
+      return { readings, capture: { summary: [], raw: {} } };
     },
   };
 }

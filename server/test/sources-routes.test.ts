@@ -101,3 +101,42 @@ test('the preview is the exact string the client posts, with its byte size', asy
   assert.equal(preview.bytes, Buffer.byteLength(posts[0].body));
   assert.equal(preview.limit, 5000);
 });
+
+test('a read stores its redacted capture, and a failed read keeps it with the failure', async () => {
+  const capture = { summary: [{ label: 'Plan', value: 'pro' }], raw: { planType: 'pro', session_id: 's-1', email: 'me@example.com' } };
+  const next: { value: Reading[] | Error; capture?: typeof capture } = { value: [weeklyReading('codex', 10, 'Codex')], capture };
+  const { app, setTime } = createTestApp([fakeSource('codex', next)]);
+  await call(app, 'POST', '/api/sources/codex/test');
+  setTime(18, 10);
+  next.value = new Error('codex app-server exited');
+  await call(app, 'POST', '/api/sources/codex/test');
+  const [debug] = await (await call(app, 'GET', '/api/debug')).json();
+  assert.equal(debug.id, 'codex');
+  assert.equal(debug.ok, false);
+  assert.equal(debug.error, 'codex app-server exited');
+  assert.deepEqual(debug.summary, [{ label: 'Plan', value: 'pro' }]);
+  assert.deepEqual(debug.raw, { planType: 'pro', email: 'me@example.com' });
+  assert.equal(debug.capturedAt, new Date(2026, 10, 26, 18, 0).toISOString());
+  assert.equal(debug.checkedAt, new Date(2026, 10, 26, 18, 10).toISOString());
+});
+
+test('the debug route lists every source in order, including one never read', async () => {
+  const { app } = createTestApp([fakeSource('claude:work', { value: [] }), fakeSource('codex', { value: [] })]);
+  await call(app, 'POST', '/api/sources/codex/test');
+  const debug = await (await call(app, 'GET', '/api/debug')).json();
+  assert.deepEqual(debug.map((d: { id: string }) => d.id), ['claude:work', 'codex']);
+  assert.equal(debug[0].capturedAt, undefined);
+  assert.deepEqual(debug[0].summary, []);
+  assert.equal(debug[0].raw, null);
+  assert.equal((await call(app, 'GET', '/api/debug', undefined, { host: 'evil.example:8787' })).status, 403);
+});
+
+test('account identity in a capture never reaches the TRMNL payload', async () => {
+  const capture = { summary: [{ label: 'Workspace', value: 'Acme Inc' }], raw: { email: 'me@example.com', workspaceName: 'Acme Inc' } };
+  const { app } = createTestApp([fakeSource('codex', { value: [weeklyReading('codex', 10, 'Codex')], capture })]);
+  await call(app, 'POST', '/api/sources/codex/test');
+  const debug = JSON.stringify(await (await call(app, 'GET', '/api/debug')).json());
+  assert.match(debug, /me@example\.com/);
+  const preview = await (await call(app, 'GET', '/api/trmnl/preview')).json();
+  assert.doesNotMatch(preview.body, /me@example\.com|Acme/);
+});

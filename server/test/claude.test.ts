@@ -27,7 +27,7 @@ const withResult = (result: string) => ok({ ...recorded, result });
 
 test('the recorded /usage run gives a weekly window and no session window', async () => {
   const calls: Call[] = [];
-  const readings = await claudeSource(install, { run: runner(ok(recorded), calls), now: () => NOW }).read();
+  const readings = (await claudeSource(install, { run: runner(ok(recorded), calls), now: () => NOW }).read()).readings;
   assert.deepEqual(readings, [
     { provider: 'claude', key: 'claude:work', name: 'Claude work', windows: { weekly: { usedPct: 98, resetsAt: '2026-11-26T10:00:00.000Z' } } },
   ]);
@@ -64,7 +64,7 @@ test('reset times without a year land on the instant closest to the read', async
   ];
   for (const [when, now, expected] of cases) {
     const run = runner(withResult(`Current week (all models): 5% used · resets ${when}\n`));
-    const [reading] = await claudeSource(install, { run, now: () => new Date(now) }).read();
+    const [reading] = (await claudeSource(install, { run, now: () => new Date(now) }).read()).readings;
     assert.equal(reading.windows.weekly.resetsAt, expected, when);
   }
 });

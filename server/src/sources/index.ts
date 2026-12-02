@@ -1,11 +1,15 @@
 import type { ConfigStore } from '../config.ts';
-import type { ProviderUsage } from '../types.ts';
+import { redact } from '../capture.ts';
+import type { Capture, Fact, ProviderUsage } from '../types.ts';
 import type { Instance, Instances, Provider } from '../instances.ts';
 import { antigravitySource } from './antigravity.ts';
 import { claudeSource } from './claude.ts';
 import { codexSource } from './codex.ts';
 
 export type Reading = Omit<ProviderUsage, 'ok' | 'error' | 'fetchedAt'>;
+
+/** One read: the device readings plus everything else the source captured for the debug view. */
+export type SourceRead = { readings: Reading[]; capture: Capture };
 
 export type Source = {
   /** The instance id: 'claude:<slug>', 'codex:<slug>' or 'antigravity' */
@@ -14,7 +18,7 @@ export type Source = {
   label: string;
   configDir?: string;
   fixHint: string;
-  read: () => Promise<Reading[]>;
+  read: () => Promise<SourceRead>;
 };
 
 export type SourceStatus = {
@@ -30,9 +34,29 @@ export type SourceStatus = {
   readings: ProviderUsage[];
 };
 
-type State = { readings: ProviderUsage[]; ok: boolean; error?: string; checkedAt?: string };
+export type DebugSource = {
+  id: string;
+  provider: Provider;
+  label: string;
+  enabled: boolean;
+  ok: boolean;
+  error?: string;
+  checkedAt?: string;
+  capturedAt?: string;
+  summary: Fact[];
+  raw: Record<string, unknown> | null;
+};
 
-/** Holds each source's last good readings. A failed read keeps them and marks them ok: false. */
+type State = {
+  readings: ProviderUsage[];
+  ok: boolean;
+  error?: string;
+  checkedAt?: string;
+  capture?: Capture;
+  capturedAt?: string;
+};
+
+/** Holds each source's last good readings and capture. A failed read keeps them and marks them ok: false. */
 export class SourceRegistry {
   private readonly state = new Map<string, State>();
 
@@ -49,12 +73,25 @@ export class SourceRegistry {
   async refresh(source: Source): Promise<void> {
     const checkedAt = this.now().toISOString();
     try {
-      const readings = await source.read();
-      this.state.set(source.id, { ok: true, checkedAt, readings: readings.map((r) => ({ ...r, ok: true, fetchedAt: checkedAt })) });
+      const { readings, capture } = await source.read();
+      this.state.set(source.id, {
+        ok: true,
+        checkedAt,
+        readings: readings.map((r) => ({ ...r, ok: true, fetchedAt: checkedAt })),
+        capture: { summary: capture.summary, raw: redact(capture.raw) as Record<string, unknown> },
+        capturedAt: checkedAt,
+      });
     } catch (err) {
       const error = err instanceof Error ? err.message : String(err);
-      const previous = this.state.get(source.id)?.readings ?? [];
-      this.state.set(source.id, { ok: false, error, checkedAt, readings: previous.map((r) => ({ ...r, ok: false, error })) });
+      const previous = this.state.get(source.id);
+      this.state.set(source.id, {
+        ok: false,
+        error,
+        checkedAt,
+        readings: (previous?.readings ?? []).map((r) => ({ ...r, ok: false, error })),
+        capture: previous?.capture,
+        capturedAt: previous?.capturedAt,
+      });
     }
   }
 
@@ -84,6 +121,25 @@ export class SourceRegistry {
       fixHint: source.fixHint,
       readings: state?.readings ?? [],
     };
+  }
+
+  /** Every source's last capture, for the dashboard's debug view. */
+  debug(): DebugSource[] {
+    return this.listSources().map((s) => {
+      const state = this.state.get(s.id);
+      return {
+        id: s.id,
+        provider: s.provider,
+        label: s.label,
+        enabled: this.config.isSourceEnabled(s.id),
+        ok: state?.ok ?? false,
+        error: state?.error,
+        checkedAt: state?.checkedAt,
+        capturedAt: state?.capturedAt,
+        summary: state?.capture?.summary ?? [],
+        raw: state?.capture?.raw ?? null,
+      };
+    });
   }
 
   statuses(): SourceStatus[] {

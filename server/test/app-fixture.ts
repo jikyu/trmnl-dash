@@ -3,13 +3,14 @@ import { ConfigStore } from '../src/config.ts';
 import { Instances, type Provider } from '../src/instances.ts';
 import { Scheduler } from '../src/scheduler.ts';
 import { SourceRegistry, type Reading, type Source } from '../src/sources/index.ts';
+import type { Capture } from '../src/types.ts';
 import { TrmnlClient } from '../src/trmnl.ts';
 import { tempDir } from './helpers.ts';
 
 export type Post = { url: string; body: string };
 
 /** A source whose reader returns whatever `next` holds, or throws it when it is an Error. */
-export function fakeSource(id: string, next: { value: Reading[] | Error }, calls = { count: 0 }): Source {
+export function fakeSource(id: string, next: { value: Reading[] | Error; capture?: Capture }, calls = { count: 0 }): Source {
   return {
     id,
     provider: id.split(':')[0] as Provider,
@@ -18,7 +19,7 @@ export function fakeSource(id: string, next: { value: Reading[] | Error }, calls
     read: async () => {
       calls.count += 1;
       if (next.value instanceof Error) throw next.value;
-      return next.value;
+      return { readings: next.value, capture: next.capture ?? { summary: [], raw: {} } };
     },
   };
 }
