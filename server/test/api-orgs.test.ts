@@ -12,11 +12,13 @@ const KEY = 'sk-ant-admin01-SECRETVALUE_123';
 /** Every listed instance reads as a fake source, so these tests cover the routes and the Keychain only. */
 function setup() {
   const kc = fakeKeychain();
+  const reads = { count: 0 };
   const t = createTestApp(
-    (instances: Instances) => instances.list().map((i): Source => ({ ...fakeSource(i.id, { value: [weeklyReading(i.id, 1, i.label)] }), provider: i.provider, label: i.label })),
+    (instances: Instances) =>
+      instances.list().map((i): Source => ({ ...fakeSource(i.id, { value: [weeklyReading(i.id, 1, i.label)] }, reads), provider: i.provider, label: i.label })),
     { keychain: kc.keychain },
   );
-  return { ...t, kc, file: join(t.dataDir, 'instances.json') };
+  return { ...t, kc, reads, file: join(t.dataDir, 'instances.json') };
 }
 
 /** Everything the server wrote under its data dir, as one string. */
@@ -107,13 +109,18 @@ test('a Keychain delete failure returns 500 and leaves the source listed', async
 });
 
 test('replacing a key stores the new one and reads the source once', async () => {
-  const { app, kc } = setup();
+  const { app, kc, reads, setTime } = setup();
   await call(app, 'POST', '/api/sources', { provider: 'anthropic-api', label: 'Anthropic', adminKey: KEY });
-  kc.calls.length = 0;
+  const readsBefore = reads.count;
+  setTime(18, 5);
   const res = await call(app, 'PUT', '/api/sources/anthropic-api:default/key', { adminKey: 'sk-ant-admin01-NEW' });
   assert.equal(res.status, 200);
   assert.equal(kc.items.get('anthropic-api:default'), 'sk-ant-admin01-NEW');
-  assert.equal((await res.json()).hasKey, true);
+  assert.equal(reads.count, readsBefore + 1);
+  const status = await res.json();
+  assert.equal(status.hasKey, true);
+  assert.equal(status.ok, true);
+  assert.equal(status.checkedAt, new Date(2026, 10, 26, 18, 5).toISOString());
   assert.equal((await call(app, 'PUT', '/api/sources/anthropic-api:default/key', { adminKey: 'bad key' })).status, 400);
   assert.equal((await call(app, 'PUT', '/api/sources/nope/key', { adminKey: 'sk-x' })).status, 404);
 });

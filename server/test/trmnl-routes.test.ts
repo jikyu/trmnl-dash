@@ -72,3 +72,14 @@ test('GET /api/trmnl/screen renders the device markup with the last readings', a
   assert.match(html, /<span class="instance">Nov 26 /);
   assert.ok(!html.includes('{{') && !html.includes('{%'), 'Liquid left unrendered');
 });
+
+test('GET /api/trmnl/screen draws a spend row as a value and a label, with no bar', async () => {
+  const spend = { provider: 'openai-api' as const, key: 'openai-api:default', name: 'OpenAI', windows: {}, spend: { usd: 18.4 } };
+  const { app, registry } = createTestApp([fakeSource('openai-api:default', { value: [spend] })]);
+  await registry.refreshEnabled();
+  const html = await (await call(app, 'GET', '/api/trmnl/screen')).text();
+  assert.match(html, /<span class="title">OpenAI<\/span>/);
+  assert.match(html, /\$18\.40/);
+  assert.match(html, /This month/);
+  assert.doesNotMatch(html, /style="width:/);
+});
