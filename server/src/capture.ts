@@ -15,3 +15,8 @@ export function redact(value: unknown): unknown {
   }
   return out;
 }
+
+/** A reset time for a summary fact, such as "Dec 8, 4:27 PM", in the server's time zone. */
+export function factTime(date: Date): string {
+  return date.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+}

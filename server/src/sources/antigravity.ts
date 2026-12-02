@@ -1,3 +1,4 @@
+import { factTime } from '../capture.ts';
 import { runProcess, type RunProcess } from '../process.ts';
 import type { Fact } from '../types.ts';
 import type { Reading, Source } from './index.ts';
@@ -62,7 +63,7 @@ function usageFacts(data: UsageData): Fact[] {
     (group.buckets ?? []).map((b) => {
       const used = Math.round((1 - (b.remaining_fraction ?? 1)) * 100);
       // An untouched bucket's reset moves with every run, so it is left out.
-      const reset = used > 0 && b.reset_time ? ` · resets ${new Date(b.reset_time).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}` : '';
+      const reset = used > 0 && b.reset_time ? ` · resets ${factTime(new Date(b.reset_time))}` : '';
       return { label: `${group.name} ${WINDOW_LABELS[b.window ?? ''] ?? b.window}`, value: `${used}% used${reset}` };
     }),
   );

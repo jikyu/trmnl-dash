@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { factTime } from '../capture.ts';
 import type { DirInstance } from '../instances.ts';
 import type { Fact, Window } from '../types.ts';
 import type { Reading, Source } from './index.ts';
@@ -41,9 +42,6 @@ function toReading(instance: DirInstance, result: RateLimitsResult): Reading {
 
 const failed = (value: object): value is Failed => 'error' in value;
 
-const resetTime = (seconds: number) =>
-  new Date(seconds * 1000).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-
 function creditsValue(credits: NonNullable<RateLimitSnapshot['credits']>): string {
   if (credits.unlimited) return 'Unlimited';
   if (!credits.hasCredits) return 'None';
@@ -64,7 +62,7 @@ function summarize({ rateLimits, account, usage }: Reads): Fact[] {
     for (const w of [bucket.primary, bucket.secondary]) {
       if (!w) continue;
       const window = (w.windowDurationMins && WINDOW_LABELS[w.windowDurationMins]) ?? `${w.windowDurationMins}-minute`;
-      facts.push({ label: `${name} ${window}`, value: `${w.usedPercent}% used${w.resetsAt ? ` · resets ${resetTime(w.resetsAt)}` : ''}` });
+      facts.push({ label: `${name} ${window}`, value: `${w.usedPercent}% used${w.resetsAt ? ` · resets ${factTime(new Date(w.resetsAt * 1000))}` : ''}` });
     }
   }
 
