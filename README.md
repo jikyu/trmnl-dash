@@ -15,6 +15,10 @@ TRMNL Dash runs on macOS only.
 
 A simple web dashboard (React + Vite) adds and manages sources, sets the TRMNL webhook, previews what the device shows, and has a debug view of everything each source captured.
 
+## Deploy to a TRMNL device
+
+[docs/runbooks/deploy-to-trmnl.md](docs/runbooks/deploy-to-trmnl.md) walks through starting the server and the dashboard, loading the markup into a TRMNL private plugin, setting its webhook URL, pushing, and confirming the device shows the screen.
+
 ## License
 
 [MIT](LICENSE)
