@@ -28,6 +28,7 @@ exit 0`,
 echo "ardia $*" >> "$STUB_DIR/calls.log"
 if [ "\${ARDIA_FAIL:-}" = 1 ]; then exit 1; fi
 if [ "\${ARDIA_TERM:-}" = 1 ] && [ "$4" = batch ]; then kill -TERM "$PPID"; exec /bin/sleep 30; fi
+if [ "\${ARDIA_CLOSE_HANGS:-}" = 1 ] && [ "$4" = close ]; then exec /bin/sleep 30; fi
 for arg in "$@"; do case "$arg" in "fill #set-server "*) echo "\${arg#fill #set-server }" > "$STUB_DIR/api_url";; esac; done
 exit 0`,
   ifconfig: `[ -f "$STUB_DIR/back" ] || [ -n "\${ADDRESS_KEPT:-}" ] && echo "	inet 192.168.0.61 netmask 0xffffff00 broadcast 192.168.0.255"; exit 0`,
@@ -114,4 +115,14 @@ test("a run the agent's timeout stops still puts the server back and returns the
   assert.equal(apiUrl, SERVER);
   assert.ok(index(calls, 'curl http://4.3.2.1/exit') > 0);
   assert.ok(elapsedMs < 10_000, `the run waited ${elapsedMs} ms for the hung browser command`);
+});
+
+test('a stuck Ardia close neither holds the Mac on the setup network nor the result', () => {
+  const started = Date.now();
+  const { status, out, calls } = run(['TRMNL-A1B2C3', SERVER], { ARDIA_CLOSE_HANGS: '1' });
+  const elapsedMs = Date.now() - started;
+  assert.equal(status, 0, out);
+  assert.match(out, /^bound:/);
+  assert.ok(index(calls, 'curl http://4.3.2.1/exit') < index(calls, 'ardia browse --session bind-trmnl-device close'), calls.join('\n'));
+  assert.ok(elapsedMs < 10_000, `the run waited ${elapsedMs} ms for the stuck close`);
 });
