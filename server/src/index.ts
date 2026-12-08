@@ -28,6 +28,6 @@ serve({ fetch: app.fetch, hostname: '127.0.0.1', port: 8787 }, (info) => {
 });
 
 // The device routes answer the home network on every interface, so a changed address keeps working.
-serve({ fetch: createDeviceApp({ devices, screen }).fetch, hostname: '0.0.0.0', port: DEVICE_PORT }, (info) => {
-  console.log(`TRMNL Dash device server on port ${info.port}`);
+serve({ fetch: createDeviceApp({ devices, screen }).fetch, hostname: '0.0.0.0', port: DEVICE_PORT }, async () => {
+  console.log(`TRMNL Dash device server on ${(await deviceServerUrl()) ?? `port ${DEVICE_PORT}, with no home-network address yet`}`);
 });
