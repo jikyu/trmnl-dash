@@ -156,5 +156,5 @@ vite.config.ts.timestamp-*
 .nx/workspace-data
 .nx/migrate-runs
 
-# TRMNL Dash server data: webhook URL and Claude Code installations
+# TRMNL Dash server data: sources and the device registration with its key
 server/data/
