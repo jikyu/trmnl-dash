@@ -2,14 +2,9 @@ import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'no
 import { dirname, join } from 'node:path';
 
 export type Config = {
-  webhookUrl?: string;
-  pushIntervalMinutes: number;
   /** Each source's on/off switch. A source missing here is on. */
   sources: Record<string, boolean>;
 };
-
-export const MIN_PUSH_INTERVAL_MINUTES = 5;
-const DEFAULTS: Config = { pushIntervalMinutes: 10, sources: {} };
 
 export function writeJsonAtomic(file: string, data: unknown, mode?: number): void {
   mkdirSync(dirname(file), { recursive: true });
@@ -41,7 +36,10 @@ export class ConfigStore {
 
   constructor(dataDir: string) {
     this.file = join(dataDir, 'config.json');
-    this.config = { ...DEFAULTS, ...readJson<Partial<Config>>(this.file) };
+    const stored = readJson<Record<string, unknown>>(this.file);
+    this.config = { sources: (stored?.sources as Config['sources'] | undefined) ?? {} };
+    // Settings this version no longer has are dropped from the file, so it keeps none of their values.
+    if (stored && Object.keys(stored).some((key) => key !== 'sources')) writeJsonAtomic(this.file, this.config, 0o600);
   }
 
   get(): Readonly<Config> {

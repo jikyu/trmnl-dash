@@ -1,9 +1,10 @@
-import type { ConfigStore } from './config.ts';
+import type { DeviceScreen } from './device-screen.ts';
 import type { SourceRegistry } from './sources/index.ts';
-import { buildSummary } from './summary.ts';
-import type { TrmnlClient } from './trmnl.ts';
 
-type Deps = { registry: SourceRegistry; client: TrmnlClient; config: ConfigStore; now: () => Date };
+/** How often every enabled source is read, from the start of one tick to the start of the next. */
+export const TICK_MS = 60_000;
+
+type Deps = { registry: SourceRegistry; screen: DeviceScreen; now: () => Date };
 
 export class Scheduler {
   private running?: Promise<void>;
@@ -18,24 +19,24 @@ export class Scheduler {
   }
 
   private async run(): Promise<void> {
-    const { registry, client, config, now } = this.deps;
+    const { registry, screen, now } = this.deps;
     await registry.refreshEnabled();
-    const url = config.get().webhookUrl;
     const readings = registry.enabledReadings();
-    // After a restart whose first reads all failed, pushing no rows would blank the device. With no
+    // After a restart whose first reads all failed, drawing no rows would blank the device. With no
     // enabled source at all, the empty rows are the truth, so the device clears.
     const noSources = !registry.statuses().some((s) => s.enabled);
-    if (url && (readings.length > 0 || noSources)) await client.push(url, buildSummary(readings, now()));
+    if (readings.length > 0 || noSources) screen.update(readings, now());
   }
 
   start(): void {
     const loop = async () => {
+      const started = Date.now();
       try {
         await this.tick();
       } catch (err) {
         console.error('Scheduler tick failed:', err instanceof Error ? err.message : err);
       }
-      setTimeout(loop, this.deps.config.get().pushIntervalMinutes * 60_000);
+      setTimeout(loop, Math.max(0, started + TICK_MS - Date.now()));
     };
     void loop();
   }

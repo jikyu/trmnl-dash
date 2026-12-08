@@ -35,11 +35,10 @@ const ids = async (app: ReturnType<typeof setup>['app']) =>
   (await (await call(app, 'GET', '/api/sources')).json()).map((s: { id: string }) => s.id);
 
 test('with nothing added there are no sources and no rows', async () => {
-  const { app, scheduler } = setup();
+  const { app, scheduler, screen } = setup();
   await scheduler.tick();
   assert.deepEqual(await ids(app), []);
-  const preview = await (await call(app, 'GET', '/api/trmnl/preview')).json();
-  assert.deepEqual(JSON.parse(preview.body).merge_variables.providers, []);
+  assert.deepEqual(screen.current!.rows, []);
 });
 
 test('adding a source reads it right away and returns its status', async () => {
@@ -56,14 +55,14 @@ test('adding a source reads it right away and returns its status', async () => {
 });
 
 test('rows follow provider order, then the order each was added', async () => {
-  const { app, dirs } = setup();
+  const { app, dirs, scheduler, screen } = setup();
   await call(app, 'POST', '/api/sources', { provider: 'antigravity' });
   await call(app, 'POST', '/api/sources', { provider: 'codex', label: 'Codex', configDir: dirs.codex });
   await call(app, 'POST', '/api/sources', { provider: 'claude', label: 'Claude work', configDir: dirs.work });
   await call(app, 'POST', '/api/sources', { provider: 'claude', label: 'Claude home', configDir: dirs.home });
   assert.deepEqual(await ids(app), ['claude:work', 'claude:home', 'codex:default', 'antigravity']);
-  const preview = await (await call(app, 'GET', '/api/trmnl/preview')).json();
-  assert.deepEqual(JSON.parse(preview.body).merge_variables.providers.map((p: { name: string }) => p.name), [
+  await scheduler.tick();
+  assert.deepEqual(screen.current!.rows.map((r) => r.name), [
     'Claude work',
     'Claude home',
     'Codex',
@@ -126,7 +125,7 @@ test('a ~ config dir is stored as an absolute path', async (t) => {
 });
 
 test('removing a source drops it, its readings and its switch', async () => {
-  const { app, dirs, config, file } = setup();
+  const { app, dirs, config, file, scheduler, screen } = setup();
   await call(app, 'POST', '/api/sources', { provider: 'claude', label: 'Claude home', configDir: dirs.home });
   await call(app, 'POST', '/api/sources', { provider: 'claude', label: 'Claude work', configDir: dirs.work });
   await call(app, 'PUT', '/api/sources/claude:home', { enabled: false });
@@ -134,8 +133,8 @@ test('removing a source drops it, its readings and its switch', async () => {
   assert.equal((await call(app, 'DELETE', '/api/sources/claude:home')).status, 404);
   assert.deepEqual(await ids(app), ['claude:work']);
   assert.equal('claude:home' in config.get().sources, false);
-  const preview = await (await call(app, 'GET', '/api/trmnl/preview')).json();
-  assert.deepEqual(JSON.parse(preview.body).merge_variables.providers.map((p: { name: string }) => p.name), ['Claude work']);
+  await scheduler.tick();
+  assert.deepEqual(screen.current!.rows.map((r) => r.name), ['Claude work']);
   assert.ok(existsSync(file));
 
   // Added again under the same id, it starts on and with its own reading.
