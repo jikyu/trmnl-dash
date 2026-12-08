@@ -1,5 +1,6 @@
 import { createApp } from '../src/app.ts';
 import { DeviceScreen } from '../src/device-screen.ts';
+import { DeviceStore } from '../src/device.ts';
 import { ConfigStore } from '../src/config.ts';
 import { Instances, type Provider } from '../src/instances.ts';
 import { Scheduler } from '../src/scheduler.ts';
@@ -67,9 +68,11 @@ export function createTestApp(
   const now = () => clock.now;
   const registry = new SourceRegistry(listSources, config, now);
   const screen = new DeviceScreen();
+  const devices = new DeviceStore(dataDir, now);
   const scheduler = new Scheduler({ registry, screen, now });
-  const app = createApp({ config, registry, screen, instances, keychain });
+  const serverUrl = async () => 'http://192.168.0.61:8788';
+  const app = createApp({ config, registry, screen, devices, instances, keychain, serverUrl });
   /** Moves the clock to a local time on Nov 26, 2026. */
   const setTime = (hour: number, minute: number) => { clock.now = new Date(2026, 10, 26, hour, minute); };
-  return { app, dataDir, config, clock, setTime, registry, screen, scheduler };
+  return { app, dataDir, config, clock, setTime, registry, screen, devices, scheduler };
 }

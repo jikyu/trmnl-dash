@@ -1,6 +1,7 @@
 import { Hono, type Context } from 'hono';
 import type { ConfigStore } from './config.ts';
 import type { DeviceScreen } from './device-screen.ts';
+import type { DeviceStore } from './device.ts';
 import { isApiProvider, type Instances } from './instances.ts';
 import { isValidKey, type Keychain } from './keychain.ts';
 import type { SourceRegistry, SourceStatus } from './sources/index.ts';
@@ -9,8 +10,11 @@ export type AppDeps = {
   config: ConfigStore;
   registry: SourceRegistry;
   screen: DeviceScreen;
+  devices: DeviceStore;
   instances: Instances;
   keychain: Keychain;
+  /** The address the device should use for this server, or undefined when none is found. */
+  serverUrl: () => Promise<string | undefined>;
 };
 
 const ALLOWED_HOSTS = new Set(['127.0.0.1:8787', 'localhost:8787']);
@@ -25,7 +29,7 @@ function isLocalOrigin(origin: string): boolean {
 }
 
 export function createApp(deps: AppDeps) {
-  const { config, registry, instances, keychain } = deps;
+  const { config, registry, screen, devices, instances, keychain, serverUrl } = deps;
   const app = new Hono();
 
   // A web page must not reach these routes through DNS rebinding or a cross-site request.
@@ -120,6 +124,27 @@ export function createApp(deps: AppDeps) {
     if (!source) return c.json({ error: 'No such source.' }, 404);
     await registry.refresh(source);
     return c.json(await withKey(registry.status(source)));
+  });
+
+  app.get('/api/device', async (c) => c.json({ serverUrl: (await serverUrl()) ?? null, ...devices.publicView() }));
+
+  app.post('/api/device/approve', async (c) => {
+    const body = await c.req.json().catch(() => null);
+    if (typeof body?.mac !== 'string') return c.json({ error: 'Send { "mac": "<the waiting device\'s MAC address>" }.' }, 400);
+    const registered = devices.approve(body.mac);
+    if (!registered) return c.json({ error: 'That device is no longer waiting. Check the MAC address and approve again.' }, 409);
+    return c.json(registered);
+  });
+
+  app.get('/api/device/screen', (c) => {
+    const image = screen.current;
+    return c.json({ name: image?.name ?? null, rows: image?.rows ?? [], updated: image?.updated ?? null });
+  });
+
+  app.get('/api/device/screen.png', (c) => {
+    const image = screen.current;
+    if (!image) return c.json({ error: 'No screen is drawn yet.' }, 404);
+    return c.body(new Uint8Array(image.png), 200, { 'content-type': 'image/png' });
   });
 
   return app;
