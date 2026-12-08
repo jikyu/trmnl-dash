@@ -2,7 +2,7 @@ import type { DeviceScreen } from './device-screen.ts';
 import type { SourceRegistry } from './sources/index.ts';
 
 /** How often every enabled source is read, from the start of one tick to the start of the next. */
-export const TICK_MS = 60_000;
+const TICK_MS = 60_000;
 
 type Deps = { registry: SourceRegistry; screen: DeviceScreen; now: () => Date };
 

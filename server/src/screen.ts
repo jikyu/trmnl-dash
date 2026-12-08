@@ -3,8 +3,8 @@ import { Bitmap } from './bitmap.ts';
 import { MAX_ROWS, type Row } from './summary.ts';
 
 /** The original TRMNL's panel. */
-export const SCREEN_WIDTH = 800;
-export const SCREEN_HEIGHT = 480;
+const SCREEN_WIDTH = 800;
+const SCREEN_HEIGHT = 480;
 
 const small = loadFont('spleen-8x16.bdf');
 const medium = loadFont('spleen-12x24.bdf');

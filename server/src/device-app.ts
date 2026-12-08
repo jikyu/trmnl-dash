@@ -1,4 +1,4 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import type { DeviceScreen } from './device-screen.ts';
 import type { DeviceStore } from './device.ts';
 
@@ -36,10 +36,10 @@ export function createDeviceApp({ devices, screen }: DeviceAppDeps) {
     return c.json({ status: 200, api_key: registration.apiKey, friendly_id: registration.friendlyId, image_url: '' });
   });
 
-  const authorized = (header: (name: string) => string | undefined) => devices.authorize(header('ID'), header('Access-Token'));
+  const authorized = (c: Context) => devices.authorize(c.req.header('ID'), c.req.header('Access-Token'));
 
   app.get('/api/display', (c) => {
-    if (!authorized((name) => c.req.header(name))) return c.json({ error: 'Unauthorized' }, 401);
+    if (!authorized(c)) return c.json({ error: 'Unauthorized' }, 401);
     const checkIn = {
       batteryVoltage: numberHeader(c.req.header('Battery-Voltage')),
       rssi: numberHeader(c.req.header('RSSI')),
@@ -54,7 +54,7 @@ export function createDeviceApp({ devices, screen }: DeviceAppDeps) {
   });
 
   app.get('/images/:file', (c) => {
-    if (!authorized((name) => c.req.header(name))) return c.json({ error: 'Unauthorized' }, 401);
+    if (!authorized(c)) return c.json({ error: 'Unauthorized' }, 401);
     const png = screen.image(c.req.param('file'));
     if (!png) return c.json({ error: 'Not found' }, 404);
     return c.body(new Uint8Array(png), 200, { 'content-type': 'image/png' });

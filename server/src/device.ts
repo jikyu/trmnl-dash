@@ -2,10 +2,8 @@ import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto
 import { join } from 'node:path';
 import { readJson, writeJsonAtomic } from './config.ts';
 
-/** What a device reports about itself when it asks for a key. */
 export type DeviceInfo = { mac: string; model?: string; firmware?: string; width?: number; height?: number };
 
-/** What a device reports on each check-in. */
 export type CheckIn = { batteryVoltage?: number; rssi?: number; firmware?: string; model?: string };
 
 type Registration = {

@@ -90,5 +90,6 @@ test('account identity in a capture never reaches the device screen', async () =
   await scheduler.tick();
   const debug = JSON.stringify(await (await call(app, 'GET', '/api/debug')).json());
   assert.match(debug, /me@example\.com/);
+  assert.equal(screen.current!.rows[0].name, 'Codex');
   assert.doesNotMatch(JSON.stringify(screen.current!.rows), /me@example\.com|Acme/);
 });

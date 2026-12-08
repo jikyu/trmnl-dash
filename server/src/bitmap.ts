@@ -3,6 +3,9 @@ import type { Font } from './bdf.ts';
 
 const QUESTION_MARK = 0x3f;
 
+/** A character the font lacks draws as `?`, both when measured and when drawn. */
+const glyphFor = (font: Font, ch: string) => font.glyphs.get(ch.codePointAt(0)!) ?? font.glyphs.get(QUESTION_MARK)!;
+
 /**
  * A 1-bit image, white until drawn on. A set bit is white, as a grayscale PNG at bit depth 1 defines,
  * so the bytes go into the PNG unchanged.
@@ -35,10 +38,9 @@ export class Bitmap {
     this.fillRect(x + w - 1, y, 1, h);
   }
 
-  /** Width in pixels of `text` in `font`. */
   static textWidth(font: Font, text: string): number {
     let width = 0;
-    for (const ch of text) width += (font.glyphs.get(ch.codePointAt(0)!) ?? font.glyphs.get(QUESTION_MARK)!).advance;
+    for (const ch of text) width += (glyphFor(font, ch)).advance;
     return width;
   }
 
@@ -50,7 +52,7 @@ export class Bitmap {
     const baseline = y + font.ascent;
     let pen = x;
     for (const ch of text) {
-      const glyph = font.glyphs.get(ch.codePointAt(0)!) ?? font.glyphs.get(QUESTION_MARK)!;
+      const glyph = glyphFor(font, ch);
       const top = baseline - glyph.yOffset - glyph.height;
       glyph.rows.forEach((bits, row) => {
         for (let col = 0; col < glyph.width; col++) {
@@ -63,7 +65,6 @@ export class Bitmap {
     }
   }
 
-  /** Encodes the image as a grayscale PNG at bit depth 1. */
   png(): Buffer {
     const raw = Buffer.alloc((this.rowBytes + 1) * this.height); // each row starts with filter byte 0
     for (let y = 0; y < this.height; y++) {

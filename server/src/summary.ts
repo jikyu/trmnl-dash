@@ -15,7 +15,6 @@ export type Row = {
 
 export type Summary = {
   providers: Row[];
-  /** The title-bar time, such as `Nov 26 18:40`. */
   updated: string;
   /** The serialized rows without `updated`, which changes on every build. Equal keys mean nothing to redraw. */
   providersKey: string;
@@ -28,7 +27,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const pad = (n: number) => String(n).padStart(2, '0');
 /** Dollars to two decimals, such as `$42.10`. */
 export const formatUsd = (usd: number) => `$${usd.toFixed(2)}`;
-export const clock = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+const clock = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 
 function formatReset(resetsAt: Date, now: Date): string {
   return resetsAt.getTime() - now.getTime() <= DAY_MS ? clock(resetsAt) : WEEKDAYS[resetsAt.getDay()];
