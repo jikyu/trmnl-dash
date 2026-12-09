@@ -1,9 +1,8 @@
 import { factTime } from '../capture.ts';
 import type { ApiOrgInstance } from '../instances.ts';
 import { formatUsd } from '../summary.ts';
-import { defaultFetch } from '../trmnl.ts';
 import type { Fact } from '../types.ts';
-import { adminKey, getJson, monthStartUtc, roundToCents, sumBy, type ApiDeps } from './api-org.ts';
+import { adminKey, defaultFetch, getJson, monthStartUtc, roundToCents, sumBy, type ApiDeps } from './api-org.ts';
 import type { Source } from './index.ts';
 
 const COST_URL = 'https://api.anthropic.com/v1/organizations/analytics/cost';

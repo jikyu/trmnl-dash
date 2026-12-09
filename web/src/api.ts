@@ -45,15 +45,32 @@ export type DebugSource = {
   raw: Record<string, unknown> | null
 }
 
-export type PushResult = { at: string; ok: boolean; status?: number; message: string }
+/** A device as it reported itself when it asked for a key. */
+export type WaitingDevice = { mac: string; model?: string; firmware?: string; width?: number; height?: number; at: string }
 
-export type TrmnlSettings = {
-  webhookUrl: string | null
-  pushIntervalMinutes: number
-  lastResult: PushResult | null
+export type RegisteredDevice = { mac: string; friendlyId: string; approvedAt: string }
+
+export type CheckIn = { at: string; batteryVoltage?: number; rssi?: number; firmware?: string; model?: string }
+
+export type DeviceView = {
+  /** The address to enter as the device's server, or null when this Mac has no home-network address. */
+  serverUrl: string | null
+  waiting?: WaitingDevice
+  registered?: RegisteredDevice
+  lastCheckIn?: CheckIn
 }
 
-export type Preview = { body: string; bytes: number; limit: number; tooLarge: boolean }
+export type ScreenRow = {
+  name: string
+  session?: number
+  session_reset?: string
+  weekly?: number
+  weekly_reset?: string
+  spend?: string
+}
+
+/** The image the device receives, with the rows and title time it was drawn from. `name` is null before the first draw. */
+export type ScreenView = { name: string | null; rows: ScreenRow[]; updated: string | null }
 
 export async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(path, {

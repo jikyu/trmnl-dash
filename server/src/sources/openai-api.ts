@@ -1,8 +1,7 @@
 import type { ApiOrgInstance } from '../instances.ts';
 import { formatUsd } from '../summary.ts';
-import { defaultFetch } from '../trmnl.ts';
 import type { Fact } from '../types.ts';
-import { adminKey, getJson, monthStartUtc, roundToCents, sumBy, type ApiDeps } from './api-org.ts';
+import { adminKey, defaultFetch, getJson, monthStartUtc, roundToCents, sumBy, type ApiDeps } from './api-org.ts';
 import type { Source } from './index.ts';
 
 const API = 'https://api.openai.com/v1/organization';

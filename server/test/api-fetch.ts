@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import type { FetchLike } from '../src/trmnl.ts';
+import type { FetchLike } from '../src/sources/api-org.ts';
 
 export type Request = { url: URL; headers: Record<string, string> };
 

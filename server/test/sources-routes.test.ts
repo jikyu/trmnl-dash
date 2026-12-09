@@ -2,11 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createTestApp, fakeSource, weeklyReading } from './app-fixture.ts';
 import type { Reading } from '../src/sources/index.ts';
-import { call, WEBHOOK } from './helpers.ts';
+import { call } from './helpers.ts';
 
 test('a reader that throws keeps the previous reading with ok false and the error', async () => {
   const next: { value: Reading[] | Error } = { value: [weeklyReading('codex', 10, 'Codex')] };
-  const { app, scheduler } = createTestApp([fakeSource('codex', next)]);
+  const { app, scheduler, screen } = createTestApp([fakeSource('codex', next)]);
   await scheduler.tick();
   next.value = new Error('codex app-server exited');
   await scheduler.tick();
@@ -17,8 +17,7 @@ test('a reader that throws keeps the previous reading with ok false and the erro
   assert.equal(source.readings[0].ok, false);
   assert.equal(source.readings[0].error, 'codex app-server exited');
   assert.equal(source.readings[0].windows.weekly.usedPct, 10);
-  const preview = await (await call(app, 'GET', '/api/trmnl/preview')).json();
-  assert.equal(JSON.parse(preview.body).merge_variables.providers[0].weekly, 10);
+  assert.equal(screen.current!.rows[0].weekly, 10);
 });
 
 test('a reader that returned two readings and then throws keeps both with ok false', async () => {
@@ -33,9 +32,9 @@ test('a reader that returned two readings and then throws keeps both with ok fal
   assert.deepEqual(source.readings.map((r: { ok: boolean; windows: { weekly: { usedPct: number } } }) => [r.ok, r.windows.weekly.usedPct]), [[false, 1], [false, 2]]);
 });
 
-test('a disabled source is not read and is left out of the summary', async () => {
+test('a disabled source is not read and is left off the screen', async () => {
   const calls = { count: 0 };
-  const { app, scheduler, config } = createTestApp([
+  const { app, scheduler, config, screen } = createTestApp([
     fakeSource('codex', { value: [weeklyReading('codex', 10, 'Codex')] }, calls),
     fakeSource('antigravity', { value: [weeklyReading('antigravity:a', 5, 'A')] }),
   ]);
@@ -44,8 +43,7 @@ test('a disabled source is not read and is left out of the summary', async () =>
   assert.equal(config.isSourceEnabled('codex'), false);
   await scheduler.tick();
   assert.equal(calls.count, 0);
-  const preview = await (await call(app, 'GET', '/api/trmnl/preview')).json();
-  assert.deepEqual(JSON.parse(preview.body).merge_variables.providers.map((p: { name: string }) => p.name), ['A']);
+  assert.deepEqual(screen.current!.rows.map((r) => r.name), ['A']);
   const sources = await (await call(app, 'GET', '/api/sources')).json();
   assert.equal(sources.find((s: { id: string }) => s.id === 'codex').enabled, false);
 });
@@ -55,51 +53,6 @@ test('unknown sources and malformed switches get 404 and 400', async () => {
   assert.equal((await call(app, 'PUT', '/api/sources/nope', { enabled: false })).status, 404);
   assert.equal((await call(app, 'POST', '/api/sources/nope/test')).status, 404);
   assert.equal((await call(app, 'PUT', '/api/sources/codex', { enabled: 'no' })).status, 400);
-});
-
-test('Push now posts even when unchanged and returns the result', async () => {
-  const { app, scheduler, posts, config } = createTestApp([fakeSource('codex', { value: [weeklyReading('codex', 10, 'Codex')] })]);
-  config.update({ webhookUrl: WEBHOOK });
-  await scheduler.tick();
-  const res = await call(app, 'POST', '/api/trmnl/push');
-  assert.equal(res.status, 200);
-  const result = await res.json();
-  assert.equal(result.ok, true);
-  assert.equal(posts.length, 2);
-});
-
-test('Push now still respects the size limit and a 429 hold', async () => {
-  const next: { value: Reading[] | Error } = { value: [weeklyReading('codex', 10, 'C'.repeat(5200))] };
-  const { app, scheduler, posts, config, responses } = createTestApp([fakeSource('codex', next)]);
-  config.update({ webhookUrl: WEBHOOK });
-  await scheduler.tick();
-  const tooBig = await (await call(app, 'POST', '/api/trmnl/push')).json();
-  assert.equal(tooBig.ok, false);
-  assert.equal(posts.length, 0);
-
-  next.value = [weeklyReading('codex', 10, 'Codex')];
-  responses.push(429);
-  await scheduler.tick();
-  assert.equal(posts.length, 1);
-  const held = await (await call(app, 'POST', '/api/trmnl/push')).json();
-  assert.equal(held.ok, false);
-  assert.match(held.message, /19:00/);
-  assert.equal(posts.length, 1);
-});
-
-test('Push now without a webhook URL returns 400', async () => {
-  const { app } = createTestApp([]);
-  assert.equal((await call(app, 'POST', '/api/trmnl/push')).status, 400);
-});
-
-test('the preview is the exact string the client posts, with its byte size', async () => {
-  const { app, scheduler, posts, config } = createTestApp([fakeSource('codex', { value: [weeklyReading('codex', 10, 'Codex · é')] })]);
-  config.update({ webhookUrl: WEBHOOK });
-  await scheduler.tick();
-  const preview = await (await call(app, 'GET', '/api/trmnl/preview')).json();
-  assert.equal(preview.body, posts[0].body);
-  assert.equal(preview.bytes, Buffer.byteLength(posts[0].body));
-  assert.equal(preview.limit, 5000);
 });
 
 test('a read stores its redacted capture, and a failed read keeps it with the failure', async () => {
@@ -131,12 +84,12 @@ test('the debug route lists every source in order, including one never read', as
   assert.equal((await call(app, 'GET', '/api/debug', undefined, { host: 'evil.example:8787' })).status, 403);
 });
 
-test('account identity in a capture never reaches the TRMNL payload', async () => {
+test('account identity in a capture never reaches the device screen', async () => {
   const capture = { summary: [{ label: 'Workspace', value: 'Acme Inc' }], raw: { email: 'me@example.com', workspaceName: 'Acme Inc' } };
-  const { app } = createTestApp([fakeSource('codex', { value: [weeklyReading('codex', 10, 'Codex')], capture })]);
-  await call(app, 'POST', '/api/sources/codex/test');
+  const { app, scheduler, screen } = createTestApp([fakeSource('codex', { value: [weeklyReading('codex', 10, 'Codex')], capture })]);
+  await scheduler.tick();
   const debug = JSON.stringify(await (await call(app, 'GET', '/api/debug')).json());
   assert.match(debug, /me@example\.com/);
-  const preview = await (await call(app, 'GET', '/api/trmnl/preview')).json();
-  assert.doesNotMatch(preview.body, /me@example\.com|Acme/);
+  assert.equal(screen.current!.rows[0].name, 'Codex');
+  assert.doesNotMatch(JSON.stringify(screen.current!.rows), /me@example\.com|Acme/);
 });

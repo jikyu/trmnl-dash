@@ -1,66 +1,39 @@
 import { useCallback, useEffect, useState } from 'react'
-import { api, formatTime, type PushResult, type TrmnlSettings } from '@/api'
+import { api, formatTime, type DeviceView } from '@/api'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 
-function ResultAlert({ result }: { result: PushResult }) {
-  return (
-    <Alert variant={result.ok ? 'default' : 'destructive'}>
-      <AlertTitle>{result.message}</AlertTitle>
-      <AlertDescription>{formatTime(result.at)}</AlertDescription>
-    </Alert>
-  )
-}
+const REFRESH_MS = 5000
 
 export default function Trmnl() {
-  const [settings, setSettings] = useState<TrmnlSettings>()
-  const [webhookUrl, setWebhookUrl] = useState('')
-  const [minutes, setMinutes] = useState('')
+  const [device, setDevice] = useState<DeviceView>()
   const [error, setError] = useState<string>()
-  const [saved, setSaved] = useState(false)
-  const [pushResult, setPushResult] = useState<PushResult>()
   const [busy, setBusy] = useState(false)
 
   const refresh = useCallback(
     () =>
-      api<TrmnlSettings>('GET', '/api/trmnl').then(
-        (s) => {
-          setSettings(s)
-          return s
+      api<DeviceView>('GET', '/api/device').then(
+        (view) => {
+          setDevice(view)
+          setError(undefined)
         },
         (err: Error) => setError(err.message),
       ),
     [],
   )
 
-  // Only the first load fills the form, so a refresh never overwrites an edit that is not saved yet.
   useEffect(() => {
-    void refresh().then((s) => s && setMinutes(String(s.pushIntervalMinutes)))
+    void refresh()
+    const timer = setInterval(() => void refresh(), REFRESH_MS)
+    return () => clearInterval(timer)
   }, [refresh])
 
-  const save = async (event: React.FormEvent) => {
-    event.preventDefault()
-    setError(undefined)
-    setSaved(false)
-    try {
-      const body: Record<string, unknown> = { pushIntervalMinutes: Number(minutes) }
-      if (webhookUrl) body.webhookUrl = webhookUrl
-      setSettings(await api<TrmnlSettings>('PUT', '/api/trmnl', body))
-      setWebhookUrl('')
-      setSaved(true)
-    } catch (err) {
-      setError((err as Error).message)
-    }
-  }
-
-  const push = async () => {
+  const approve = async (mac: string) => {
     setBusy(true)
     setError(undefined)
     try {
-      setPushResult(await api<PushResult>('POST', '/api/trmnl/push'))
+      await api('POST', '/api/device/approve', { mac })
       await refresh()
     } catch (err) {
       setError((err as Error).message)
@@ -69,65 +42,99 @@ export default function Trmnl() {
     }
   }
 
+  const waiting = device?.waiting
+  const registered = device?.registered
+  const checkIn = device?.lastCheckIn
+
   return (
     <div className="flex flex-col gap-4">
+      {error && (
+        <Alert variant="destructive">
+          <AlertTitle>{error}</AlertTitle>
+        </Alert>
+      )}
       <Card>
         <CardHeader>
-          <CardTitle>Webhook</CardTitle>
+          <CardTitle>Server address</CardTitle>
           <CardDescription>
-            The webhook URL of your TRMNL private plugin. It is stored on this machine only and shown masked.
+            Enter this address as the server in the device's setup page, under Advanced, then Server. Or run the
+            bind-trmnl-device skill on this Mac.
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <form id="trmnl-settings" onSubmit={save} className="flex flex-col gap-3">
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="webhook-url">Webhook URL</Label>
-              <Input
-                id="webhook-url"
-                value={webhookUrl}
-                onChange={(e) => setWebhookUrl(e.target.value)}
-                placeholder={settings?.webhookUrl ?? 'https://trmnl.com/api/custom_plugins/…'}
-              />
-            </div>
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="push-interval">Push interval (minutes, at least 5)</Label>
-              <Input id="push-interval" type="number" min={5} value={minutes} onChange={(e) => setMinutes(e.target.value)} />
-            </div>
-            {error && (
+          {device?.serverUrl ? (
+            <code>{device.serverUrl}</code>
+          ) : (
+            device && (
               <Alert variant="destructive">
-                <AlertTitle>{error}</AlertTitle>
+                <AlertTitle>No home-network address found.</AlertTitle>
+                <AlertDescription>Connect this Mac to Wi-Fi or Ethernet.</AlertDescription>
               </Alert>
-            )}
-            {saved && (
-              <Alert>
-                <AlertTitle>Saved</AlertTitle>
-              </Alert>
-            )}
-          </form>
+            )
+          )}
         </CardContent>
-        <CardFooter>
-          <Button type="submit" form="trmnl-settings">
-            Save
-          </Button>
-        </CardFooter>
       </Card>
       <Card>
         <CardHeader>
-          <CardTitle>Push</CardTitle>
-          <CardDescription>
-            The server pushes every push interval when the rows changed. Push now sends the current rows even when unchanged.
-          </CardDescription>
+          <CardTitle>Waiting device</CardTitle>
+          <CardDescription>A device that asked this server for a key. It gets no key and no screen until you approve it.</CardDescription>
         </CardHeader>
-        <CardContent className="flex flex-col gap-3">
-          {pushResult && <ResultAlert result={pushResult} />}
-          {!pushResult && settings?.lastResult && <ResultAlert result={settings.lastResult} />}
-          {!pushResult && !settings?.lastResult && <p className="text-muted-foreground">Nothing pushed yet.</p>}
+        <CardContent className="flex flex-col gap-1">
+          {waiting ? (
+            <>
+              <p>
+                MAC <code>{waiting.mac}</code>
+              </p>
+              {(waiting.model || waiting.firmware) && (
+                <p className="text-muted-foreground">
+                  {[waiting.model, waiting.firmware && `firmware ${waiting.firmware}`].filter(Boolean).join(', ')}
+                </p>
+              )}
+              <p className="text-muted-foreground">Asked {formatTime(waiting.at)}</p>
+              {registered && (
+                <p>
+                  Approving replaces <code>{registered.mac}</code>, which then stops receiving screens.
+                </p>
+              )}
+            </>
+          ) : (
+            <p className="text-muted-foreground">No device is waiting.</p>
+          )}
         </CardContent>
-        <CardFooter>
-          <Button onClick={push} disabled={busy || !settings?.webhookUrl}>
-            {busy ? 'Pushing…' : 'Push now'}
-          </Button>
-        </CardFooter>
+        {waiting && (
+          <CardFooter>
+            <Button onClick={() => approve(waiting.mac)} disabled={busy}>
+              {registered ? 'Approve and replace' : 'Approve'}
+            </Button>
+          </CardFooter>
+        )}
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>Registered device</CardTitle>
+          <CardDescription>The device this server sends its screen to.</CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-1">
+          {registered ? (
+            <>
+              <p>
+                MAC <code>{registered.mac}</code>
+              </p>
+              <p className="text-muted-foreground">Approved {formatTime(registered.approvedAt)}</p>
+              {checkIn ? (
+                <p>
+                  Last check-in {formatTime(checkIn.at)}
+                  {checkIn.batteryVoltage !== undefined && `, battery ${checkIn.batteryVoltage} V`}
+                  {checkIn.rssi !== undefined && `, signal ${checkIn.rssi} dBm`}
+                </p>
+              ) : (
+                <p className="text-muted-foreground">No check-in since this server started.</p>
+              )}
+            </>
+          ) : (
+            <p className="text-muted-foreground">No device registered.</p>
+          )}
+        </CardContent>
       </Card>
     </div>
   )

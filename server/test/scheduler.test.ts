@@ -1,128 +1,104 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createTestApp, fakeSource, weeklyReading } from './app-fixture.ts';
-import { call, WEBHOOK } from './helpers.ts';
 import type { Reading } from '../src/sources/index.ts';
 
-function setup(initial = 10) {
-  const next = { value: [weeklyReading('codex', initial, 'Codex')] as ReturnType<typeof weeklyReading>[] | Error };
-  const t = createTestApp([fakeSource('codex', next)]);
-  t.config.update({ webhookUrl: WEBHOOK });
-  return { ...t, next };
+function setup(initial = 41) {
+  const next: { value: Reading[] | Error } = { value: [weeklyReading('codex', initial, 'Codex')] };
+  return { ...createTestApp([fakeSource('codex', next)]), next };
 }
 
-test('two ticks with identical readings post once, though their updated time differs', async () => {
-  const { scheduler, posts, setTime } = setup();
+test('two ticks with equal readings keep one image and the first title time', async () => {
+  const { scheduler, screen, setTime } = setup();
   setTime(18, 0);
   await scheduler.tick();
+  const first = screen.current!;
   setTime(18, 10);
   await scheduler.tick();
-  assert.equal(posts.length, 1);
-  assert.equal(posts[0].url, WEBHOOK);
+  assert.equal(screen.current!.name, first.name);
+  assert.equal(screen.current!.updated, 'Nov 26 18:00');
 });
 
-test('after a 429 at 18:20, ticks at 18:30 and 18:40 do not post and 19:00 does', async () => {
-  const { scheduler, posts, responses, setTime, next, app } = setup();
-  responses.push(429);
-  setTime(18, 20);
+test('a changed percent draws a new image with the time it changed', async () => {
+  const { scheduler, screen, setTime, next } = setup(41);
+  setTime(18, 0);
   await scheduler.tick();
-  assert.equal(posts.length, 1);
-  next.value = [weeklyReading('codex', 11, 'Codex')];
-  setTime(18, 30);
+  const first = screen.current!.name;
+  next.value = [weeklyReading('codex', 43, 'Codex')];
+  setTime(18, 1);
   await scheduler.tick();
-  setTime(18, 40);
-  await scheduler.tick();
-  assert.equal(posts.length, 1);
-  const status = await (await call(app, 'GET', '/api/trmnl')).json();
-  assert.equal(status.lastResult.status, 429);
-  setTime(19, 0);
-  await scheduler.tick();
-  assert.equal(posts.length, 2);
+  assert.notEqual(screen.current!.name, first);
+  assert.equal(screen.current!.updated, 'Nov 26 18:01');
+  assert.equal(screen.current!.rows[0].weekly, 43);
 });
 
-test('a summary over 5 KB is never posted and GET /api/trmnl reports the size', async () => {
-  const { scheduler, posts, next, app } = setup();
-  next.value = [weeklyReading('codex', 10, 'C'.repeat(5200))];
+test('a source whose read fails keeps its last good percent while the others move on', async () => {
+  const codex: { value: Reading[] | Error } = { value: [weeklyReading('codex', 10, 'Codex')] };
+  const claude: { value: Reading[] | Error } = { value: [weeklyReading('claude:work', 20, 'Claude')] };
+  const { scheduler, screen } = createTestApp([fakeSource('codex', codex), fakeSource('claude:work', claude)]);
   await scheduler.tick();
-  assert.equal(posts.length, 0);
-  const status = await (await call(app, 'GET', '/api/trmnl')).json();
-  assert.equal(status.lastResult.ok, false);
-  assert.match(status.lastResult.message, /bytes/);
+  codex.value = new Error('codex app-server exited');
+  claude.value = [weeklyReading('claude:work', 25, 'Claude')];
+  await scheduler.tick();
+  assert.deepEqual(
+    screen.current!.rows.map((r) => [r.name, r.weekly]),
+    [['Codex', 10], ['Claude', 25]],
+  );
 });
 
-test('after a 422 the same rows are not posted again, and changed rows are', async () => {
-  const { scheduler, posts, responses, next, setTime } = setup();
-  responses.push(422);
-  await scheduler.tick();
-  setTime(18, 10);
-  await scheduler.tick();
-  assert.equal(posts.length, 1);
-  next.value = [weeklyReading('codex', 12, 'Codex')];
-  setTime(18, 20);
-  await scheduler.tick();
-  assert.equal(posts.length, 2);
-});
-
-test('a 403 records the Developer Edition note, and the next tick tries again', async () => {
-  const { scheduler, posts, responses, app, setTime } = setup();
-  responses.push(403);
-  await scheduler.tick();
-  const status = await (await call(app, 'GET', '/api/trmnl')).json();
-  assert.equal(status.lastResult.status, 403);
-  assert.match(status.lastResult.message, /Developer Edition/);
-  setTime(18, 10);
-  await scheduler.tick();
-  assert.equal(posts.length, 2);
-});
-
-test('with no webhook URL, ticks still refresh the sources and post nothing', async () => {
-  const next = { value: [weeklyReading('codex', 10, 'Codex')] as ReturnType<typeof weeklyReading>[] | Error };
-  const { scheduler, posts, app } = createTestApp([fakeSource('codex', next)]);
-  await scheduler.tick();
-  next.value = [weeklyReading('codex', 20, 'Codex')];
-  await scheduler.tick();
-  assert.equal(posts.length, 0);
-  const sources = await (await call(app, 'GET', '/api/sources')).json();
-  assert.equal(sources[0].readings[0].windows.weekly.usedPct, 20);
-});
-
-test('a first tick with no readings at all posts nothing, so the device keeps its last image', async () => {
-  const { scheduler, posts, next } = setup();
+test('after a fresh start whose reads all fail, there is no image yet', async () => {
+  const { scheduler, screen, next } = setup();
   next.value = new Error('claude timed out');
   await scheduler.tick();
-  assert.equal(posts.length, 0);
+  assert.equal(screen.current, undefined);
 });
 
-test('with no enabled source, a tick posts empty rows once so the device clears', async () => {
-  const { scheduler, posts, config } = setup();
-  await scheduler.tick();
+test('with no enabled source, a tick draws a screen with no rows', async () => {
+  const { scheduler, screen, config } = setup();
   config.update({ sources: { codex: false } });
   await scheduler.tick();
-  await scheduler.tick();
-  assert.equal(posts.length, 2);
-  assert.deepEqual(JSON.parse(posts[1].body).merge_variables.providers, []);
+  assert.deepEqual(screen.current!.rows, []);
 });
 
-test('a new webhook URL gets the current rows on the next tick, even when they are unchanged', async () => {
-  const { scheduler, posts, config, setTime } = setup();
-  await scheduler.tick();
-  const other = WEBHOOK.replace(/e9f0$/, 'abcd');
-  config.update({ webhookUrl: other });
-  setTime(18, 10);
-  await scheduler.tick();
-  assert.deepEqual(posts.map((p) => p.url), [WEBHOOK, other]);
-});
-
-test("a tick where only an API org's spend changed pushes, and an unchanged tick does not", async () => {
+test("a tick where only an API org's spend changed draws a new image", async () => {
   const spend = (usd: number) => [{ provider: 'openai-api' as const, key: 'openai-api:default', name: 'OpenAI', windows: {}, spend: { usd } }];
   const next: { value: Reading[] | Error } = { value: spend(18.4) };
-  const { scheduler, posts, config } = createTestApp([fakeSource('openai-api:default', next)]);
-  config.update({ webhookUrl: WEBHOOK });
+  const { scheduler, screen } = createTestApp([fakeSource('openai-api:default', next)]);
   await scheduler.tick();
-  await scheduler.tick();
-  assert.equal(posts.length, 1);
+  const first = screen.current!.name;
   next.value = spend(19.1);
   await scheduler.tick();
-  assert.equal(posts.length, 2);
-  assert.match(posts[1].body, /"spend":"\$19\.10"/);
+  assert.notEqual(screen.current!.name, first);
+  assert.equal(screen.current!.rows[0].spend, '$19.10');
+});
+
+test('each tick starts a minute after the one before started, or at once when it ran longer', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const durations = [20_000, 70_000, 0];
+  const starts: number[] = [];
+  const source = {
+    ...fakeSource('codex', { value: [weeklyReading('codex', 1)] }),
+    read: async () => {
+      starts.push(Date.now());
+      await new Promise((resolve) => setTimeout(resolve, durations.shift() ?? 0));
+      return { readings: [weeklyReading('codex', 1)], capture: { summary: [], raw: {} } };
+    },
+  };
+  const { scheduler } = createTestApp([source]);
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  const advance = async (ms: number) => {
+    t.mock.timers.tick(ms);
+    for (let i = 0; i < 10; i++) await settle();
+  };
+  scheduler.start();
+  await settle();
+  await advance(20_000); // the first read ends at 20 s
+  await advance(39_999);
+  assert.equal(starts.length, 1);
+  await advance(1); // 60 s after the first tick started
+  assert.equal(starts.length, 2);
+  await advance(70_000); // the second read ran 70 s, so the third is due as it ends
+  await advance(0);
+  assert.equal(starts.length, 3);
+  assert.deepEqual(starts.map((s) => s - starts[0]), [0, 60_000, 130_000]);
 });

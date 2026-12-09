@@ -1,23 +1,23 @@
 import { Hono, type Context } from 'hono';
-import { ConfigStore, MIN_PUSH_INTERVAL_MINUTES } from './config.ts';
+import type { ConfigStore } from './config.ts';
+import type { DeviceScreen } from './device-screen.ts';
+import type { DeviceStore } from './device.ts';
 import { isApiProvider, type Instances } from './instances.ts';
 import { isValidKey, type Keychain } from './keychain.ts';
-import { renderScreen } from './screen.ts';
 import type { SourceRegistry, SourceStatus } from './sources/index.ts';
-import { buildSummary, MAX_PAYLOAD_BYTES } from './summary.ts';
-import type { TrmnlClient } from './trmnl.ts';
 
 export type AppDeps = {
   config: ConfigStore;
   registry: SourceRegistry;
-  client: TrmnlClient;
+  screen: DeviceScreen;
+  devices: DeviceStore;
   instances: Instances;
   keychain: Keychain;
-  now: () => Date;
+  /** The address the device should use for this server, or undefined when none is found. */
+  serverUrl: () => Promise<string | undefined>;
 };
 
 const ALLOWED_HOSTS = new Set(['127.0.0.1:8787', 'localhost:8787']);
-const WEBHOOK_PATTERN = /^https:\/\/trmnl\.com\/api\/custom_plugins\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function isLocalOrigin(origin: string): boolean {
   try {
@@ -28,13 +28,8 @@ function isLocalOrigin(origin: string): boolean {
   }
 }
 
-export function maskWebhookUrl(url: string | undefined): string | null {
-  if (!url) return null;
-  return url.replace(/[^/]+$/, (uuid) => '••••' + uuid.slice(-4));
-}
-
 export function createApp(deps: AppDeps) {
-  const { config, registry, client, instances, keychain, now } = deps;
+  const { config, registry, screen, devices, instances, keychain, serverUrl } = deps;
   const app = new Hono();
 
   // A web page must not reach these routes through DNS rebinding or a cross-site request.
@@ -45,35 +40,6 @@ export function createApp(deps: AppDeps) {
       return c.json({ error: 'Forbidden' }, 403);
     }
     await next();
-  });
-
-  const trmnlSettings = () => ({
-    webhookUrl: maskWebhookUrl(config.get().webhookUrl),
-    pushIntervalMinutes: config.get().pushIntervalMinutes,
-    lastResult: client.lastResult ?? null,
-  });
-
-  app.get('/api/trmnl', (c) => c.json(trmnlSettings()));
-
-  app.put('/api/trmnl', async (c) => {
-    const body = await c.req.json().catch(() => null);
-    if (!body || typeof body !== 'object') return c.json({ error: 'Send a JSON object.' }, 400);
-    const patch: { webhookUrl?: string; pushIntervalMinutes?: number } = {};
-    if ('webhookUrl' in body) {
-      if (typeof body.webhookUrl !== 'string' || !WEBHOOK_PATTERN.test(body.webhookUrl)) {
-        return c.json({ error: 'The webhook URL must look like https://trmnl.com/api/custom_plugins/<plugin UUID>.' }, 400);
-      }
-      patch.webhookUrl = body.webhookUrl;
-    }
-    if ('pushIntervalMinutes' in body) {
-      const minutes = body.pushIntervalMinutes;
-      if (!Number.isInteger(minutes) || minutes < MIN_PUSH_INTERVAL_MINUTES) {
-        return c.json({ error: `The push interval must be a whole number of minutes, at least ${MIN_PUSH_INTERVAL_MINUTES}.` }, 400);
-      }
-      patch.pushIntervalMinutes = minutes;
-    }
-    config.update(patch);
-    return c.json(trmnlSettings());
   });
 
   /** API org sources also say whether their Admin key is in the Keychain; the key itself is never returned. */
@@ -89,7 +55,7 @@ export function createApp(deps: AppDeps) {
 
   app.get('/api/debug', (c) => c.json(registry.debug()));
 
-  // Adding a source reads it right away, so its card does not wait for the next push interval.
+  // Adding a source reads it right away, so its card does not wait for the next scheduled read.
   app.post('/api/sources', async (c) => {
     const body = await c.req.json().catch(() => null);
     if (!body || typeof body !== 'object') return c.json({ error: 'Send a JSON object.' }, 400);
@@ -160,20 +126,25 @@ export function createApp(deps: AppDeps) {
     return c.json(await withKey(registry.status(source)));
   });
 
-  const summary = () => buildSummary(registry.enabledReadings(), now());
+  app.get('/api/device', async (c) => c.json({ serverUrl: (await serverUrl()) ?? null, ...devices.publicView() }));
 
-  app.get('/api/trmnl/preview', (c) => {
-    const { body, bytes, tooLarge } = summary();
-    return c.json({ body, bytes, limit: MAX_PAYLOAD_BYTES, tooLarge });
+  app.post('/api/device/approve', async (c) => {
+    const body = await c.req.json().catch(() => null);
+    if (typeof body?.mac !== 'string') return c.json({ error: 'Send { "mac": "<the waiting device\'s MAC address>" }.' }, 400);
+    const registered = devices.approve(body.mac);
+    if (!registered) return c.json({ error: 'That device is no longer waiting. Check the MAC address and approve again.' }, 409);
+    return c.json(registered);
   });
 
-  app.get('/api/trmnl/screen', async (c) => c.html(await renderScreen(summary().payload.merge_variables)));
+  app.get('/api/device/screen', (c) => {
+    const image = screen.current;
+    return c.json({ name: image?.name ?? null, rows: image?.rows ?? [], updated: image?.updated ?? null });
+  });
 
-  app.post('/api/trmnl/push', async (c) => {
-    const url = config.get().webhookUrl;
-    if (!url) return c.json({ error: 'Set the webhook URL first.' }, 400);
-    const result = await client.push(url, summary(), { force: true });
-    return c.json(result);
+  app.get('/api/device/screen.png', (c) => {
+    const image = screen.current;
+    if (!image) return c.json({ error: 'No screen is drawn yet.' }, 404);
+    return c.body(new Uint8Array(image.png), 200, { 'content-type': 'image/png' });
   });
 
   return app;

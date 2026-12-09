@@ -1,14 +1,13 @@
 import { createApp } from '../src/app.ts';
+import { DeviceScreen } from '../src/device-screen.ts';
+import { DeviceStore } from '../src/device.ts';
 import { ConfigStore } from '../src/config.ts';
 import { Instances, type Provider } from '../src/instances.ts';
 import { Scheduler } from '../src/scheduler.ts';
 import { SourceRegistry, type Reading, type Source } from '../src/sources/index.ts';
 import type { Capture } from '../src/types.ts';
 import type { Keychain } from '../src/keychain.ts';
-import { TrmnlClient } from '../src/trmnl.ts';
 import { tempDir } from './helpers.ts';
-
-export type Post = { url: string; body: string };
 
 /** A source whose reader returns whatever `next` holds, or throws it when it is an Error. */
 export function fakeSource(id: string, next: { value: Reading[] | Error; capture?: Capture }, calls = { count: 0 }): Source {
@@ -67,17 +66,13 @@ export function createTestApp(
   const listSources = typeof sources === 'function' ? () => sources(instances) : () => sources;
   const clock = { now: new Date(2026, 10, 26, 18, 0) };
   const now = () => clock.now;
-  const posts: Post[] = [];
-  const responses: number[] = [];
-  const fetchImpl = async (url: string, init: RequestInit) => {
-    posts.push({ url, body: String(init.body) });
-    return new Response('{}', { status: responses.shift() ?? 200 });
-  };
   const registry = new SourceRegistry(listSources, config, now);
-  const client = new TrmnlClient(fetchImpl, now);
-  const scheduler = new Scheduler({ registry, client, config, now });
-  const app = createApp({ config, registry, client, instances, keychain, now });
+  const screen = new DeviceScreen();
+  const devices = new DeviceStore(dataDir, now);
+  const scheduler = new Scheduler({ registry, screen, now });
+  const serverUrl = async () => 'http://192.168.0.61:8788';
+  const app = createApp({ config, registry, screen, devices, instances, keychain, serverUrl });
   /** Moves the clock to a local time on Nov 26, 2026. */
   const setTime = (hour: number, minute: number) => { clock.now = new Date(2026, 10, 26, hour, minute); };
-  return { app, dataDir, config, clock, setTime, posts, responses, registry, client, scheduler };
+  return { app, dataDir, config, clock, setTime, registry, screen, devices, scheduler };
 }

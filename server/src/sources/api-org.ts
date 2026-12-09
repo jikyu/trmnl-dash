@@ -1,5 +1,9 @@
 import type { Keychain } from '../keychain.ts';
-import type { FetchLike } from '../trmnl.ts';
+
+export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
+
+/** Looks up the global fetch at call time, so a stubbed global still applies. */
+export const defaultFetch: FetchLike = (url, init) => fetch(url, init);
 
 export type ApiDeps = { keychain: Keychain; fetch?: FetchLike; now?: () => Date };
 
